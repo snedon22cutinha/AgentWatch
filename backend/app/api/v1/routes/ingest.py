@@ -6,6 +6,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, status
 
 from app.api.deps import AppSettings, DbSession
+from app.core import rate_limit
 from app.core.errors import AuthenticationError, BadRequestError, PayloadTooLargeError
 from app.models import ApiKey
 from app.schemas.ingest import IngestResult
@@ -43,7 +44,7 @@ async def _read_json(request: Request) -> dict[str, Any]:
         chunks.append(chunk)
     try:
         body = json.loads(b"".join(chunks))
-    except (ValueError, UnicodeDecodeError) as exc:
+    except (ValueError, UnicodeDecodeError, RecursionError) as exc:  # last: absurd nesting
         raise BadRequestError("Body is not valid JSON") from exc
     if not isinstance(body, dict):
         raise BadRequestError("Body must be a JSON object")
@@ -63,6 +64,7 @@ async def ingest(
     background: BackgroundTasks,
     key: Annotated[ApiKey, Depends(get_api_key)],
 ) -> IngestResult:
+    await rate_limit.enforce(f"ingest:{key.project_id}", settings.ingest_rate_limit_per_minute)
     body = await _read_json(request)
     traces, spans = body.get("traces", []), body.get("spans", [])
     if not isinstance(traces, list) or not isinstance(spans, list):

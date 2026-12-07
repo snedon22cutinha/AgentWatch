@@ -5,13 +5,15 @@
  * - Base URL from VITE_API_BASE_URL; paths are relative to /api/v1.
  * - Sends the bearer token for authenticated calls (the default).
  * - Normalises every failure to ApiError.
- * - On 401 for an authenticated call, clears the token and notifies the auth layer.
+ * - Refreshes an expired access token with the httpOnly refresh cookie, then retries once.
+ * - Ends the session (and notifies the auth layer) when the refresh is refused.
  */
 
 import { env } from "@/lib/env";
 import { tokenStorage } from "@/lib/tokenStorage";
+import type { TokenResponse } from "@/types/auth";
 
-import { ApiError, errorFromResponse } from "./errors";
+import { ApiError, errorFromResponse, isApiError } from "./errors";
 
 export const API_PREFIX = "/api/v1";
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -27,6 +29,8 @@ export interface RequestOptions {
   query?: QueryParams;
   /** Attach the stored access token (default true). */
   auth?: boolean;
+  /** Send and accept the refresh cookie (sign-in endpoints only). */
+  cookies?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
   headers?: Record<string, string>;
@@ -74,12 +78,86 @@ async function readBody(response: Response): Promise<unknown> {
   return text;
 }
 
+function endSession(): void {
+  tokenStorage.clear();
+  unauthorizedHandler?.();
+}
+
+const CONFLICT_RETRY_MS = 500;
+let refreshing: Promise<boolean> | null = null;
+
+async function requestRefresh(): Promise<boolean> {
+  for (let attempt = 0; ; attempt += 1) {
+    if (!tokenStorage.hasSession()) return false; // signed out while waiting
+    try {
+      const token = await send<TokenResponse>("/auth/refresh", {
+        method: "POST",
+        auth: false,
+        cookies: true,
+      });
+      if (!tokenStorage.hasSession()) return false;
+      tokenStorage.set(token.access_token, token.expires_in);
+      return true;
+    } catch (error) {
+      if (!isApiError(error)) throw error;
+      if (error.status === 401 || error.status === 403) return false;
+      // Another tab rotated the cookie a moment ago; the browser now holds the new one.
+      if (error.code !== "refresh_conflict" || attempt > 0) throw error;
+      await new Promise((resolve) => setTimeout(resolve, CONFLICT_RETRY_MS));
+    }
+  }
+}
+
+/**
+ * One refresh at a time, in this tab (shared promise) and across tabs (web lock). Resolves false
+ * when the session is over; rejects when the server could not be reached.
+ */
+function refreshSession(): Promise<boolean> {
+  refreshing ??= (async () => {
+    try {
+      // `navigator.locks` is missing outside secure contexts.
+      const locks = (navigator as { locks?: LockManager }).locks;
+      if (!locks) return await requestRefresh();
+      return (await locks.request("agentwatch-refresh", requestRefresh)) as boolean;
+    } finally {
+      refreshing = null;
+    }
+  })();
+  return refreshing;
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  if (options.auth === false) return send<T>(path, options);
+
+  const expired = tokenStorage.get() === null && tokenStorage.hasSession();
+  if (expired && !(await refreshSession())) endSession();
+  const used = tokenStorage.get();
+  try {
+    return await send<T>(path, options);
+  } catch (error) {
+    if (!isApiError(error) || error.status !== 401) throw error;
+    // The token may have been replaced while this request was in flight.
+    const replaced = tokenStorage.get() !== null && tokenStorage.get() !== used;
+    if (!replaced && !(tokenStorage.hasSession() && (await refreshSession()))) {
+      endSession();
+      throw error;
+    }
+    try {
+      return await send<T>(path, options);
+    } catch (retryError) {
+      if (isApiError(retryError) && retryError.status === 401) endSession();
+      throw retryError;
+    }
+  }
+}
+
+async function send<T>(path: string, options: RequestOptions): Promise<T> {
   const {
     method = "GET",
     body,
     query,
     auth = true,
+    cookies = false,
     signal,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     headers: extraHeaders,
@@ -112,7 +190,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
-      credentials: "omit",
+      credentials: cookies ? "include" : "omit",
     });
   } catch (cause) {
     if (state.timedOut) {
@@ -145,14 +223,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     });
   }
 
-  if (!response.ok) {
-    const error = errorFromResponse(response.status, parsed, requestId);
-    if (response.status === 401 && auth) {
-      tokenStorage.clear();
-      unauthorizedHandler?.();
-    }
-    throw error;
-  }
+  if (!response.ok) throw errorFromResponse(response.status, parsed, requestId);
 
   return parsed as T;
 }

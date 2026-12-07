@@ -35,6 +35,10 @@ services:
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-14}
+      INGEST_RATE_LIMIT_PER_MINUTE: ${INGEST_RATE_LIMIT_PER_MINUTE:-600}
+      AUTH_RATE_LIMIT_PER_MINUTE: ${AUTH_RATE_LIMIT_PER_MINUTE:-10}
       <<: &evaluation-env
         EVALUATION_ENABLED: ${EVALUATION_ENABLED:-false}
         EVALUATOR_PROVIDER: ${EVALUATOR_PROVIDER:-gemini}
@@ -50,7 +54,7 @@ services:
       redis:
         condition: service_healthy
 
-  # Background worker: runs quality evaluations (no-op while EVALUATION_ENABLED=false).
+  # Background worker: data retention, and quality evaluations (off unless EVALUATION_ENABLED).
   worker:
     build: ./backend
     command: ["celery", "-A", "app.workers.celery_app", "worker", "-Q", "evaluations", "-l", "info"]
@@ -73,7 +77,7 @@ services:
       api:
         condition: service_started  # the api container applies migrations
 
-  # Exactly one beat: re-dispatches evaluation runs that were never delivered.
+  # Exactly one beat: schedules retention and re-dispatches undelivered evaluation runs.
   beat:
     build: ./backend
     command: ["celery", "-A", "app.workers.celery_app", "beat", "-l", "info",

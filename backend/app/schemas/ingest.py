@@ -28,6 +28,7 @@ from app.models.enums import SpanKind, SpanStatus
 MAX_TEXT_CHARS = 50_000  # per input/output/stack trace; the SDK default is 10 000
 MAX_JSON_BYTES = 64 * 1024  # per attributes / usage object
 MAX_NAME = 200
+MAX_JSON_DEPTH = 32  # nesting inside attributes / usage objects
 _ID = re.compile(r"^[A-Za-z0-9_\-.:]{1,64}$")
 
 
@@ -39,6 +40,19 @@ def _strip_nul(value: Any) -> Any:
     if isinstance(value, list):
         return [_strip_nul(v) for v in value]
     return value
+
+
+def _too_deep(value: Any) -> bool:
+    """Iterative, so hostile nesting cannot exhaust the stack of the check itself."""
+    stack = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, dict | list):
+            if depth > MAX_JSON_DEPTH:
+                return True
+            children = item.values() if isinstance(item, dict) else item
+            stack.extend((child, depth + 1) for child in children)
+    return False
 
 
 def _id(value: str) -> str:
@@ -62,6 +76,8 @@ def _json_dict(value: Any, field: str) -> dict[str, Any] | None:
         return None
     if not isinstance(value, dict):
         raise ValueError(f"{field} must be an object")
+    if _too_deep(value):
+        raise ValueError(f"{field} is nested more than {MAX_JSON_DEPTH} levels deep")
     value = _strip_nul(value)
     if len(json.dumps(value, default=str)) > MAX_JSON_BYTES:
         raise ValueError(f"{field} is larger than {MAX_JSON_BYTES} bytes")

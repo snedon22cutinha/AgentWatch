@@ -89,7 +89,7 @@ spans. Either array may be empty.
   Bad, missing or revoked key → `401` (identical responses).
 - Ids: 1–64 chars of `[A-Za-z0-9_\-.:]`. Timestamps must carry a timezone. `ended_at >= started_at`.
 - Text: NUL characters stripped; `input`/`output` > 50 000 chars are truncated and flagged with
-  `attributes.input_truncated` / `output_truncated`; `attributes` / `usage_*` objects > 64 KiB are rejected.
+  `attributes.input_truncated` / `output_truncated`; `attributes` / `usage_*` objects > 64 KiB or nested more than 32 levels are rejected.
 - A span whose trace has not arrived creates a placeholder trace (`status=running`, `duration_ms=NULL`),
   filled in when the trace arrives. A trace arriving later never overwrites usage/cost of its spans.
 - `parent_span_id` links are resolved only within the same trace.

@@ -12,10 +12,12 @@ from collections.abc import Callable, Mapping
 from types import TracebackType
 from typing import Any, TypeVar, overload
 
+from agentwatch import redaction
 from agentwatch.config import AgentWatchConfig, build_config
 from agentwatch.context import get_current_span, get_current_trace
 from agentwatch.errors import AgentWatchConfigError
 from agentwatch.exporters import BatchExporter, ConsoleTransport, HttpTransport, Transport
+from agentwatch.redaction import Redactor
 from agentwatch.trace import Span, Trace
 
 logger = logging.getLogger("agentwatch")
@@ -55,6 +57,9 @@ class AgentWatch:
         max_queue_size: Max buffered items; new items are dropped beyond this.
         max_payload_chars: Max characters kept per input/output.
         on_error: Optional callback invoked (on the worker thread) when a batch is abandoned.
+        redact: Optional ``str -> str`` function to remove sensitive data. Applied to inputs,
+            outputs, error messages and stack traces, metadata, and user/session ids before
+            anything is queued. If it fails the value is replaced, never sent as-is.
     """
 
     def __init__(
@@ -79,7 +84,13 @@ class AgentWatch:
         shutdown_timeout: float = 5.0,
         max_payload_chars: int = 10_000,
         on_error: Callable[[Exception], None] | None = None,
+        redact: Redactor | None = None,
     ) -> None:
+        if redact is not None and not callable(redact):
+            raise AgentWatchConfigError(
+                "Invalid AgentWatch configuration: redact must be a function taking a string"
+            )
+        self._redact = redact
         if isinstance(exporter, str) and exporter not in ("http", "console"):
             raise AgentWatchConfigError(
                 f"Invalid AgentWatch configuration: exporter must be 'http', 'console' or a "
@@ -363,8 +374,15 @@ class AgentWatch:
 
     def _record_span(self, span: Span) -> None:
         if self._exporter is not None:
-            self._exporter.submit("span", span.to_wire())
+            self._submit("span", span.to_wire())
 
     def _record_trace(self, trace: Trace) -> None:
         if self._exporter is not None:
-            self._exporter.submit("trace", trace.to_wire())
+            self._submit("trace", trace.to_wire())
+
+    def _submit(self, kind: str, item: dict[str, Any]) -> None:
+        # A failure here propagates to end(), which logs it: the item is dropped, not sent raw.
+        if self._redact is not None:
+            item = redaction.redact_item(item, self._redact, self.config.max_payload_chars)
+        assert self._exporter is not None
+        self._exporter.submit(kind, item)

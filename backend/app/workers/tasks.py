@@ -10,7 +10,7 @@ from app.core.config import get_settings
 from app.db.sync_session import get_sync_session_factory
 from app.evaluation.base import Evaluator
 from app.evaluation.factory import build_evaluator
-from app.services import evaluation_runner
+from app.services import evaluation_runner, retention
 from app.workers.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -73,3 +73,11 @@ def dispatch_pending_evaluations() -> int:
     if ids:
         logger.info("re-dispatched %d evaluation run(s)", len(ids))
     return len(ids)
+
+
+@celery_app.task(name="agentwatch.apply_retention", acks_late=True)
+def apply_retention() -> int:
+    """Periodic: delete telemetry past each project's retention period, and expired sessions."""
+    factory = get_sync_session_factory()
+    retention.purge_expired_sessions(factory)
+    return retention.apply_retention(factory)

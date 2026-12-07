@@ -1,5 +1,5 @@
 import type { Page } from "@/types/api";
-import type { Project } from "@/types/project";
+import type { Member, Project } from "@/types/project";
 
 import { apiRequest } from "./client";
 
@@ -19,9 +19,26 @@ export const projectsApi = {
   create: (body: { name: string; description: string | null }) =>
     apiRequest<Project>("/projects", { method: "POST", body }),
 
-  update: (id: string, body: { name: string; description: string | null }) =>
-    apiRequest<Project>(`/projects/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+  update: (
+    id: string,
+    body: { name?: string; description?: string | null; retention_days?: number | null },
+  ) => apiRequest<Project>(`/projects/${encodeURIComponent(id)}`, { method: "PATCH", body }),
 
   remove: (id: string) =>
     apiRequest<undefined>(`/projects/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  members: (id: string, signal?: AbortSignal) =>
+    apiRequest<Member[]>(`/projects/${encodeURIComponent(id)}/members`, { signal }),
+
+  addMember: (id: string, email: string) =>
+    apiRequest<Member>(`/projects/${encodeURIComponent(id)}/members`, {
+      method: "POST",
+      body: { email },
+    }),
+
+  removeMember: (id: string, userId: string) =>
+    apiRequest<undefined>(
+      `/projects/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`,
+      { method: "DELETE" },
+    ),
 };

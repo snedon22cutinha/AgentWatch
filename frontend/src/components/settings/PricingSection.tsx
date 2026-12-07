@@ -115,7 +115,7 @@ export function PricingSection({ project }: { project: Project }) {
       key: "actions",
       header: "",
       cell: (p) =>
-        p.scope === "project" && p.effective_to === null ? (
+        canEdit && p.scope === "project" && p.effective_to === null ? (
           <Button
             variant="secondary"
             size="sm"
@@ -128,19 +128,22 @@ export function PricingSection({ project }: { project: Project }) {
     },
   ];
 
+  const canEdit = project.role === "owner";
   const result = recalculate.data;
   return (
     <Card
       title={`Model pricing — ${project.name}`}
       actions={
-        <Button
-          variant="secondary"
-          size="sm"
-          loading={recalculate.isPending}
-          onClick={() => recalculate.mutate()}
-        >
-          Estimate missing costs
-        </Button>
+        canEdit ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={recalculate.isPending}
+            onClick={() => recalculate.mutate()}
+          >
+            Estimate missing costs
+          </Button>
+        ) : null
       }
     >
       <div className="space-y-4">
@@ -151,33 +154,40 @@ export function PricingSection({ project }: { project: Project }) {
             without token usage.
           </p>
         ) : null}
-        <form onSubmit={submit} aria-label="Add model price" className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <FormField label="Provider" required maxLength={80} {...text("provider")} />
-            <FormField label="Model name" required maxLength={160} {...text("model")} />
-            <FormField label="Input price (USD per 1M)" required {...price} {...text("input")} />
-            <FormField label="Output price (USD per 1M)" required {...price} {...text("output")} />
-            <FormField label="Cached input price (optional)" {...price} {...text("cached")} />
-            <FormField
-              label="Effective from (optional)"
-              type="datetime-local"
-              hint="Defaults to now. Backdate a first price to cover older spans."
-              {...text("effectiveFrom")}
-            />
-            <FormField label="Source note (optional)" maxLength={2000} {...text("note")} />
-            <label className="flex items-center gap-2 pt-6 text-sm text-slate-700">
-              <input
-                type="checkbox"
-                checked={form.matchPrefix}
-                onChange={(e) => setForm((f) => ({ ...f, matchPrefix: e.target.checked }))}
+        {canEdit ? (
+          <form onSubmit={submit} aria-label="Add model price" className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <FormField label="Provider" required maxLength={80} {...text("provider")} />
+              <FormField label="Model name" required maxLength={160} {...text("model")} />
+              <FormField label="Input price (USD per 1M)" required {...price} {...text("input")} />
+              <FormField
+                label="Output price (USD per 1M)"
+                required
+                {...price}
+                {...text("output")}
               />
-              Apply to models starting with this name
-            </label>
-          </div>
-          <Button type="submit" loading={create.isPending}>
-            Add price
-          </Button>
-        </form>
+              <FormField label="Cached input price (optional)" {...price} {...text("cached")} />
+              <FormField
+                label="Effective from (optional)"
+                type="datetime-local"
+                hint="Defaults to now. Backdate a first price to cover older spans."
+                {...text("effectiveFrom")}
+              />
+              <FormField label="Source note (optional)" maxLength={2000} {...text("note")} />
+              <label className="flex items-center gap-2 pt-6 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={form.matchPrefix}
+                  onChange={(e) => setForm((f) => ({ ...f, matchPrefix: e.target.checked }))}
+                />
+                Apply to models starting with this name
+              </label>
+            </div>
+            <Button type="submit" loading={create.isPending}>
+              Add price
+            </Button>
+          </form>
+        ) : null}
         <FormError error={create.error ?? retire.error ?? recalculate.error} />
         <QueryBoundary query={query}>
           {(data) => (

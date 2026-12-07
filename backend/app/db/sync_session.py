@@ -17,7 +17,10 @@ _factory: sessionmaker[Session] | None = None
 def get_sync_session_factory() -> sessionmaker[Session]:
     global _engine, _factory
     if _factory is None:
-        _engine = create_engine(get_settings().sync_database_url, pool_pre_ping=True)
+        # hide_parameters: a failed statement must not put prompts or hashes into the logs
+        _engine = create_engine(
+            get_settings().sync_database_url, pool_pre_ping=True, hide_parameters=True
+        )
         _factory = sessionmaker(_engine, expire_on_commit=False)
     return _factory
 

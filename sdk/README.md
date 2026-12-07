@@ -137,6 +137,27 @@ Arguments of `AgentWatch(...)`; `api_key`, `endpoint`, `project`, `environment` 
 Invalid configuration raises `AgentWatchConfigError` **at construction**, listing every problem.
 That is the only exception the SDK ever raises.
 
+## Redacting sensitive data
+
+Pass a `str -> str` function to remove personal data or secrets before anything leaves your
+process:
+
+```python
+import re
+
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.\w+")
+watch = AgentWatch(..., redact=lambda text: EMAIL.sub("[email]", text))
+```
+
+- Applied to inputs, outputs, error messages and stack traces, metadata (keys and string values),
+  and user/session ids.
+- **Not** applied to trace, span, agent or model names, or to numbers in metadata: don't put
+  sensitive data there.
+- If the function raises or returns something other than a string, the value is sent as
+  `[redaction failed]`, never unredacted.
+- It runs on your thread when a trace or span ends, once per field, so keep it fast.
+- To record no inputs or outputs at all, use `capture_io=False`.
+
 ## Delivery guarantees
 
 - **Never breaks your app.** Every SDK code path is guarded; exceptions from your code pass

@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -29,9 +29,19 @@ class Settings(BaseSettings):
 
     # Required: no default so a missing secret fails fast instead of running insecurely.
     secret_key: SecretStr
-    access_token_expire_minutes: int = 60
+    access_token_expire_minutes: int = 15
+    # Length of a signed-in session: refreshing does not extend it.
+    refresh_token_expire_days: int = Field(default=14, ge=1, le=90)
+    # Send the refresh cookie over HTTPS only. Unset = true in production.
+    refresh_cookie_secure: bool | None = None
 
+    # Comma-separated exact origins (scheme://host[:port]). "*" is refused.
     cors_origins: str = "http://localhost:5173"
+
+    # --- Limits (0 disables a rate limit) ------------------------------------------------------
+    ingest_rate_limit_per_minute: int = Field(default=600, ge=0)  # requests per project
+    auth_rate_limit_per_minute: int = Field(default=10, ge=0)  # login/register attempts
+    max_request_bytes: int = Field(default=256 * 1024, ge=1024)  # all routes except ingestion
 
     # Database: either DATABASE_URL, or the individual POSTGRES_* values.
     database_url: str | None = None
@@ -75,6 +85,17 @@ class Settings(BaseSettings):
     def _positive_expiry(cls, v: int) -> int:
         if v <= 0:
             raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be positive")
+        return v
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _exact_origins(cls, v: str) -> str:
+        for origin in (o.strip() for o in v.split(",") if o.strip()):
+            if not re.fullmatch(r"https?://[A-Za-z0-9.\-\[\]:]+", origin):
+                raise ValueError(
+                    "CORS_ORIGINS must list exact origins like https://app.example.com "
+                    "(no wildcard, path or trailing slash)"
+                )
         return v
 
     @field_validator("evaluation_sample_rate")
@@ -126,6 +147,12 @@ class Settings(BaseSettings):
             if missing:
                 raise ValueError("EVALUATION_ENABLED=true requires " + ", ".join(missing))
         return self
+
+    @property
+    def cookie_secure(self) -> bool:
+        if self.refresh_cookie_secure is not None:
+            return self.refresh_cookie_secure
+        return self.environment == "production"
 
     @property
     def broker_url(self) -> str | None:

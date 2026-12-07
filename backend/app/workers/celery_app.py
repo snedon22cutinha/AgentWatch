@@ -14,6 +14,7 @@ from app.core.logging import configure_logging
 
 EVALUATION_QUEUE = "evaluations"
 SWEEP_INTERVAL_SECONDS = 60.0
+RETENTION_INTERVAL_SECONDS = 3600.0
 
 
 def create_celery() -> Celery:
@@ -49,7 +50,11 @@ def create_celery() -> Celery:
             "dispatch-pending-evaluations": {
                 "task": "agentwatch.dispatch_pending_evaluations",
                 "schedule": SWEEP_INTERVAL_SECONDS,
-            }
+            },
+            "apply-retention": {
+                "task": "agentwatch.apply_retention",
+                "schedule": RETENTION_INTERVAL_SECONDS,
+            },
         },
     )
     return app

@@ -5,6 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -60,8 +61,8 @@ class Trace(UUIDPrimaryKeyMixin, Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     duration_ms: Mapped[float | None] = mapped_column(Float)
     # Sums over the spans that reported usage; NULL when none did (unavailable, not 0).
-    total_input_tokens: Mapped[int | None] = mapped_column(Integer)
-    total_output_tokens: Mapped[int | None] = mapped_column(Integer)
+    total_input_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    total_output_tokens: Mapped[int | None] = mapped_column(BigInteger)
     # ESTIMATED cost (token usage x configured prices) summed over priced spans; NULL when no
     # span could be priced -- never a guessed zero.
     total_estimated_cost_usd: Mapped[Decimal | None] = mapped_column(COST)

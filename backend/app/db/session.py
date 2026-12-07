@@ -18,7 +18,10 @@ _session_factory: async_sessionmaker[AsyncSession] | None = None
 def get_engine() -> AsyncEngine:
     global _engine
     if _engine is None:
-        _engine = create_async_engine(get_settings().async_database_url, pool_pre_ping=True)
+        # hide_parameters: a failed statement must not put prompts or hashes into the logs
+        _engine = create_async_engine(
+            get_settings().async_database_url, pool_pre_ping=True, hide_parameters=True
+        )
     return _engine
 
 

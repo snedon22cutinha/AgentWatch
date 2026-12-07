@@ -8,7 +8,7 @@ from app.models.enums import (
     SpanStatus,
     TraceStatus,
 )
-from app.models.project import Agent, ApiKey, Project
+from app.models.project import Agent, ApiKey, Project, ProjectMember
 from app.models.telemetry import (
     ErrorRecord,
     Evaluation,
@@ -18,7 +18,7 @@ from app.models.telemetry import (
     TelemetryEvent,
     Trace,
 )
-from app.models.user import User
+from app.models.user import RefreshToken, User
 
 __all__ = [
     "CostStatus",
@@ -33,6 +33,8 @@ __all__ = [
     "EventLevel",
     "ModelPricing",
     "Project",
+    "ProjectMember",
+    "RefreshToken",
     "Span",
     "SpanKind",
     "SpanStatus",

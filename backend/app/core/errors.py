@@ -55,6 +55,24 @@ class PayloadTooLargeError(AppError):
     code = "payload_too_large"
 
 
+class RateLimitError(AppError):
+    status_code = 429
+    code = "rate_limited"
+
+    def __init__(self, retry_after: int):
+        super().__init__(
+            "Too many requests. Please wait and try again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+class RefreshConflictError(AppError):
+    """The refresh token was rotated moments ago (e.g. by another tab): retry once."""
+
+    status_code = 409
+    code = "refresh_conflict"
+
+
 class BadRequestError(AppError):
     status_code = 400
     code = "bad_request"

@@ -23,7 +23,7 @@ from datetime import datetime, timedelta
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
-from agentwatch import _utils
+from agentwatch import _utils, redaction
 from agentwatch.context import (
     _current_span,
     _current_trace,
@@ -93,12 +93,19 @@ class _Observation:
 
     # -- data capture --------------------------------------------------------------------
 
+    @property
+    def _headroom(self) -> int:
+        """Extra characters captured when a redactor will trim the value later."""
+        return redaction.HEADROOM if self._client._redact is not None else 0
+
     @_safe
     def set_input(self, value: Any) -> Any:
         """Record the input (prompt, request, arguments...). Large values are truncated."""
         if not self._client.config.capture_io:
             return self
-        text, truncated = _utils.to_text(value, self._client.config.max_payload_chars)
+        text, truncated = _utils.to_text(
+            value, self._client.config.max_payload_chars + self._headroom
+        )
         self._input = text
         self._truncated["input_truncated"] = truncated
         return self
@@ -108,7 +115,9 @@ class _Observation:
         """Record the output (response, result...). Large values are truncated."""
         if not self._client.config.capture_io:
             return self
-        text, truncated = _utils.to_text(value, self._client.config.max_payload_chars)
+        text, truncated = _utils.to_text(
+            value, self._client.config.max_payload_chars + self._headroom
+        )
         self._output = text
         self._truncated["output_truncated"] = truncated
         return self
@@ -119,7 +128,9 @@ class _Observation:
         if key not in self._metadata and len(self._metadata) >= _utils.MAX_METADATA_KEYS:
             logger.debug("agentwatch: metadata key limit reached, dropping %r", key)
             return self
-        self._metadata[str(key)[:100]] = _utils.clean_metadata_value(value)
+        self._metadata[str(key)[:100]] = _utils.clean_metadata_value(
+            value, redaction.METADATA_CHARS + self._headroom
+        )
         return self
 
     @_safe
@@ -143,7 +154,7 @@ class _Observation:
     @_safe
     def record_exception(self, exc: BaseException | str) -> Any:
         """Mark this trace/span as failed without raising (e.g. for a handled error)."""
-        self.error = _utils.exception_info(exc)
+        self.error = _utils.exception_info(exc, self._headroom)
         self.status = "error"
         return self
 
@@ -452,8 +463,11 @@ class Trace(_Observation):
         super().__init__(client, name, input=input, metadata=metadata, recording=recording)
         self.trace_id = _utils.new_trace_id()
         self.agent_name = _utils.truncate(str(agent_name or self.name), 200)[0]
-        self.user_id = str(user_id)[:200] if user_id is not None else None
-        self.session_id = str(session_id)[:200] if session_id is not None else None
+        limit = redaction.ID_CHARS + self._headroom
+        self.user_id = _utils.truncate(str(user_id), limit)[0] if user_id is not None else None
+        self.session_id = (
+            _utils.truncate(str(session_id), limit)[0] if session_id is not None else None
+        )
         self._open_spans: list[Span] = []
         self._prev_trace: Trace | None = None
 

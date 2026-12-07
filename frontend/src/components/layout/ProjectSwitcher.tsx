@@ -31,6 +31,7 @@ export function ProjectSwitcher() {
           <option key={p.id} value={p.id}>
             {p.name}
             {p.is_demo ? " (demo)" : ""}
+            {p.role === "viewer" ? " (view only)" : ""}
           </option>
         ))}
       </select>

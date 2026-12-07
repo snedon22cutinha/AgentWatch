@@ -226,7 +226,42 @@ describe("Settings", () => {
   const routes = {
     [`GET ${P}/api-keys`]: { body: page([key]) },
     [`GET ${P}/pricing`]: { body: page([]) },
+    [`GET ${P}/members`]: { body: [] },
   };
+
+  it("offers a viewer no way to change the project", async () => {
+    const { calls } = signIn(routes, [makeProject({ role: "viewer" })]);
+    renderApp("/settings");
+    await screen.findByText("No prices configured");
+    expect(screen.getByRole("button", { name: "Leave project" })).toBeInTheDocument();
+    for (const name of ["Create key", "Add viewer", "Add price", "Save", "Save retention"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    expect(calls.some((c) => c.url.pathname.endsWith("/api-keys"))).toBe(false);
+  });
+
+  it("asks for confirmation before retention deletes data", async () => {
+    const { calls } = signIn({ ...routes, [`PATCH ${P}`]: { body: project } });
+    const user = userEvent.setup();
+    renderApp("/settings");
+    await user.type(await screen.findByLabelText("Keep telemetry for (days)"), "30");
+    const save = screen.getByRole("button", { name: "Save retention" });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /Permanently delete/ }));
+    await user.click(save);
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ retention_days: 30 });
+  });
+
+  it("adds a viewer by email", async () => {
+    const { calls } = signIn({ ...routes, [`POST ${P}/members`]: { status: 201, body: {} } });
+    const user = userEvent.setup();
+    renderApp("/settings");
+    await user.type(await screen.findByLabelText("Account email"), "bob@example.com");
+    await user.click(screen.getByRole("button", { name: "Add viewer" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    expect(calls.find((c) => c.method === "POST")!.body).toEqual({ email: "bob@example.com" });
+  });
 
   it("shows a new API key once and forgets it", async () => {
     const secret = "test-only-not-a-real-key";

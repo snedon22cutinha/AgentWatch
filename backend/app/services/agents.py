@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ConflictError, NotFoundError
 from app.models import Agent
 from app.schemas.agent import AgentCreate, AgentUpdate
-from app.services.projects import get_owned_project
+from app.services.projects import get_owned_project, get_readable_project
 
 _DUPLICATE = "An agent with this name already exists in the project"
 
@@ -40,7 +40,7 @@ async def create_agent(
 async def list_agents(
     session: AsyncSession, owner_id: uuid.UUID, project_id: uuid.UUID, limit: int, offset: int
 ) -> tuple[list[Agent], int]:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     total = await session.scalar(
         select(func.count()).select_from(Agent).where(Agent.project_id == project_id)
     )
@@ -57,7 +57,7 @@ async def list_agents(
 async def get_agent(
     session: AsyncSession, owner_id: uuid.UUID, project_id: uuid.UUID, agent_id: uuid.UUID
 ) -> Agent:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     return await _get_agent(session, project_id, agent_id)
 
 

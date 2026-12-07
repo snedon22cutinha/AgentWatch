@@ -48,7 +48,7 @@ from app.services.metrics import (
     _span_total,
     _trace_filter,
 )
-from app.services.projects import get_owned_project
+from app.services.projects import get_readable_project
 
 MAX_BUCKETS = 1000
 _STEP = {"hour": timedelta(hours=1), "day": timedelta(days=1), "week": timedelta(weeks=1)}
@@ -139,7 +139,7 @@ async def quality(
     w: Window,
     interval: Interval,
 ) -> QualityResponse:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     buckets(w, interval)  # validates the bucket count
     when, conds = _eval_base(project_id, w)
     bucket = _bucket(when, interval)
@@ -190,7 +190,7 @@ async def low_scores(
     offset: int,
 ) -> Page[LowScore]:
     """Evaluations scoring at or below ``max_score``, worst first."""
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     when, conds = _eval_base(project_id, w)
     conds.append(Evaluation.score <= max_score)
     if dimension is not None:
@@ -238,7 +238,7 @@ async def low_scores(
 async def summary(
     session: AsyncSession, owner_id: uuid.UUID, project_id: uuid.UUID, w: Window
 ) -> AnalyticsSummary:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     t = (
         await session.execute(
             select(
@@ -330,7 +330,7 @@ async def timeseries(
     model: str | None = None,
     provider: str | None = None,
 ) -> TimeSeries:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     if (model is not None or provider is not None) and metric not in ("tokens", "cost"):
         raise BadRequestError("`model` and `provider` only apply to the tokens and cost metrics")
     starts = buckets(w, interval)
@@ -432,7 +432,7 @@ async def breakdown(
     by: str,
     limit: int,
 ) -> Breakdown:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     items: list[BreakdownRow]
     if by == "status":  # traces by outcome
         d = Trace.duration_ms

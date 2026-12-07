@@ -159,7 +159,7 @@ No hallucination/groundedness/faithfulness/factual-verification/unsupported-clai
 
 ---
 
-## Phase 10 — Auth & hardening
+## Phase 10 — Auth & hardening  ✅ (owner and read-only viewer roles; see PROJECT_STATUS.md)
 
 - Dashboard users (email + password, argon2 hash), JWT access/refresh, project membership; all non-ingest endpoints require auth.
 - Rate limiting on ingestion (Redis), request-size limits, CORS lock-down.

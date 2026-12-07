@@ -42,6 +42,9 @@ os.environ.update(
     SECRET_KEY="test-secret-key-for-unit-tests-only-0123456789",
     DATABASE_URL=TEST_DATABASE_URL,
     REDIS_URL=TEST_REDIS_URL,
+    # Off by default so unrelated tests can sign up freely; the limit tests turn them on.
+    AUTH_RATE_LIMIT_PER_MINUTE="0",
+    INGEST_RATE_LIMIT_PER_MINUTE="0",
 )
 
 from app.core.config import get_settings  # noqa: E402
@@ -50,7 +53,7 @@ from app.main import app  # noqa: E402
 
 TABLES = (
     "evaluation_runs, evaluations, errors, telemetry_events, spans, traces, api_keys, agents, projects, "
-    "users, model_pricing"
+    "users, model_pricing, project_members, refresh_tokens"
 )
 
 

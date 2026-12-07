@@ -1,6 +1,6 @@
 # AgentWatch — Project Status
 
-Last updated: 2026-12-07 (Phase 9 dashboard pages added)
+Last updated: 2026-12-07 (Phase 10 auth and hardening added)
 
 Legend: ✅ done · 🔄 in progress · ⏳ pending
 
@@ -16,8 +16,8 @@ Legend: ✅ done · 🔄 in progress · ⏳ pending
 | 7 | Background worker & quality evaluation (4 dimensions) | ✅ |
 | 8 | Frontend foundation (Vite, Tailwind, routing, API client, auth) | ✅ |
 | 9 | Dashboard pages | ✅ |
-| 10 | Hardening (rate limiting, retention, refresh tokens, security review) | ⏳ **next** |
-| 11 | Full Docker Compose (worker, frontend), CI, end-to-end test, final docs | ⏳ |
+| 10 | Hardening (rate limiting, retention, refresh tokens, security review) | ✅ |
+| 11 | Full Docker Compose (worker, frontend), CI, end-to-end test, final docs | ⏳ **next** |
 
 ## Phase 1 — completed (2026-12-07)
 
@@ -290,9 +290,56 @@ React 18.3, TypeScript 5.7 (strict, `noUncheckedIndexedAccess`), Vite 6, Tailwin
 - The error occurrences view covers all time, because that endpoint takes no time window.
 - The pages were checked at desktop width only. `docker build frontend` was not re-run.
 
+## Phase 10 — Auth & hardening (completed 2026-12-07)
+
+### Upgrading an existing checkout
+- Run `alembic upgrade head` (migration `0005`: `refresh_tokens`, `project_members`, `projects.retention_days`, 64-bit trace token totals).
+- A `.env` that sets `ACCESS_TOKEN_EXPIRE_MINUTES` keeps that value (the default is now 15). A wildcard or non-exact `CORS_ORIGINS` now stops startup.
+- Dashboard users sign in again once: the old token in `localStorage` is removed.
+
+### Decisions
+- Refresh token: rotating, in an httpOnly `SameSite=Strict` cookie; the access token lives only in browser memory. Reusing a spent token after a 10 s grace period ends that session.
+- Two roles: **owner** and read-only **viewer**. Viewers see all of a project's telemetry, including prompts and responses.
+- Retention is off unless an owner sets it (1–3650 days).
+
+### What was built
+- **Sessions:** `POST /auth/refresh` and `/auth/logout` (both check `Origin`).
+- **Membership:** `GET/POST /projects/{id}/members`, `DELETE /projects/{id}/members/{user_id}`; project responses carry `role` and `retention_days`. Writes stay owner-only (viewer 403, stranger 404).
+- **Limits:** Redis rate limits on ingestion (per project) and on register/login; 256 KiB body limit outside ingestion (ingestion keeps 5 MiB); strict CORS origins; security headers; API docs off in production.
+- **Retention:** hourly beat task `agentwatch.apply_retention`, which also purges expired sessions.
+- **SDK:** optional `redact=` hook (see `sdk/README.md`); if it fails, the value is replaced, not sent.
+- **Dashboard:** silent token refresh, viewer management, retention setting, read-only Settings for viewers.
+
+### Security review
+A source review done in this session with local probe tests. It was **not** the `security-audit` skill's full multi-agent audit.
+
+Fixed:
+- Deeply nested JSON on `/ingest/batch` caused a 500. Now 400 for the body; one rejected item for nested `attributes` / `usage_*` (limit 32 levels).
+- Large token counts overflowed 32-bit trace totals and caused a 500.
+- Failed SQL statements could put prompts or hashes into logs (`hide_parameters=True`).
+- The dashboard's nginx sent no Content-Security-Policy, and `/assets/` dropped some headers.
+
+Accepted, not fixed:
+- Registration is open. Register (409) and add-viewer (404) reveal whether an email has an account.
+- Rate limiting fails open when Redis is down. It keys on the socket address, so behind a proxy the proxy headers must be configured.
+- An access token stays valid until it expires (15 minutes by default) after sign-out.
+- `SameSite=Strict` requires the dashboard and API to be on the same site.
+- No password change or reset, and no "sign out everywhere". Viewers are added without having to accept.
+- Python dependencies were not audited (`pip-audit` is not installed). `npm audit` reports 0.
+
+### Test results
+- Backend: **426 passed** (59 new in `tests/integration/test_hardening.py`); `ruff check`, `ruff format --check`, `mypy app` clean; migration `0005` upgrades, downgrades and shows no drift.
+- SDK: **230 passed**; `ruff` and `mypy` clean.
+- Frontend: **116 passed**; `typecheck`, `lint`, `format:check`, `build` pass.
+- Manual smoke: the built nginx image against a real backend on a throwaway database (since dropped). Sign-in, reload, refresh after access-token expiry, adding a viewer, sign-out and the viewer's Settings page worked, with no console errors.
+
+### Not done / limits
+- The full Compose stack and a live Celery beat run were not exercised; the retention job is tested by calling it.
+- The bundle-size warning from Phase 9 remains.
+
 ## Next up
 
-**Phase 10 — Auth & hardening.** Waiting for instruction to begin.
+**Phase 11 — Deployment polish.** Waiting for instruction to begin.
 
 ## Open decisions
 

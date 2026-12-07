@@ -116,23 +116,23 @@ def clean_metadata_value(value: Any, max_str: int = 1_000) -> Any:
     return to_jsonable(value, max_str=max_str)
 
 
-def exception_info(exc: BaseException | str) -> dict[str, Any]:
+def exception_info(exc: BaseException | str, headroom: int = 0) -> dict[str, Any]:
     """Describe an exception for the wire format: type, message and stack trace."""
     if isinstance(exc, str):
         return {
             "type": "Error",
-            "message": truncate(exc, MAX_ERROR_MESSAGE_CHARS)[0],
+            "message": truncate(exc, MAX_ERROR_MESSAGE_CHARS + headroom)[0],
             "stack_trace": None,
         }
     try:
         cls = type(exc)
         name = cls.__name__ if cls.__module__ == "builtins" else f"{cls.__module__}.{cls.__name__}"
-        message = truncate(str(exc), MAX_ERROR_MESSAGE_CHARS)[0]
+        message = truncate(str(exc), MAX_ERROR_MESSAGE_CHARS + headroom)[0]
         stack: str | None = None
         if exc.__traceback__ is not None:
             stack = truncate(
                 "".join(traceback.format_exception(cls, exc, exc.__traceback__)),
-                MAX_STACK_CHARS,
+                MAX_STACK_CHARS + headroom,
             )[0]
         return {"type": name, "message": message, "stack_trace": stack}
     except Exception:

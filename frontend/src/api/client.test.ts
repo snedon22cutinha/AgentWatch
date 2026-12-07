@@ -133,9 +133,8 @@ describe("apiRequest", () => {
     tokenStorage.set("stale", 3600);
     const onUnauthorized = vi.fn();
     setUnauthorizedHandler(onUnauthorized);
-    mockFetch({
-      "GET /auth/me": { status: 401, body: errorBody("authentication_failed", "Bad token") },
-    });
+    const refused = { status: 401, body: errorBody("authentication_failed", "Bad token") };
+    mockFetch({ "GET /auth/me": refused, "POST /auth/refresh": refused });
     await expect(apiRequest("/auth/me")).rejects.toMatchObject({ status: 401 });
     expect(tokenStorage.get()).toBeNull();
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
@@ -153,5 +152,66 @@ describe("apiRequest", () => {
     });
     expect(tokenStorage.get()).toBe("keep");
     expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+});
+
+describe("session refresh", () => {
+  const fresh = { access_token: "fresh", token_type: "bearer", expires_in: 900 };
+  const unauthorized = { status: 401, body: errorBody("authentication_failed", "expired") };
+  const onlyFresh = ({ init }: { init: RequestInit }) =>
+    (init.headers as Record<string, string>).Authorization === "Bearer fresh"
+      ? { body: { ok: true } }
+      : unauthorized;
+  const paths = (calls: { url: URL }[]) => calls.map((c) => c.url.pathname.slice(7));
+
+  it("refreshes once after a 401 and retries, even for parallel requests", async () => {
+    tokenStorage.set("stale", 3600);
+    const { calls } = mockFetch({
+      "GET /a": onlyFresh,
+      "GET /b": onlyFresh,
+      "POST /auth/refresh": { body: fresh },
+    });
+    await expect(Promise.all([apiRequest("/a"), apiRequest("/b")])).resolves.toHaveLength(2);
+    expect(paths(calls).filter((p) => p === "/auth/refresh")).toHaveLength(1);
+  });
+
+  it("refreshes before sending when the access token has expired", async () => {
+    tokenStorage.set("old", 1); // inside the expiry skew
+    const { calls } = mockFetch({ "GET /a": onlyFresh, "POST /auth/refresh": { body: fresh } });
+    await apiRequest("/a");
+    expect(paths(calls)).toEqual(["/auth/refresh", "/a"]);
+  });
+
+  it("keeps the session when the server cannot refresh right now", async () => {
+    tokenStorage.set("stale", 3600);
+    mockFetch({
+      "GET /a": onlyFresh,
+      "POST /auth/refresh": { status: 503, body: errorBody("http_error", "down") },
+    });
+    await expect(apiRequest("/a")).rejects.toMatchObject({ status: 503 });
+    expect(tokenStorage.hasSession()).toBe(true);
+  });
+
+  it("retries when another tab refreshed at the same moment", async () => {
+    tokenStorage.set("stale", 3600);
+    let first = true;
+    mockFetch({
+      "GET /a": onlyFresh,
+      "POST /auth/refresh": () => {
+        const conflict = first;
+        first = false;
+        return conflict
+          ? { status: 409, body: errorBody("refresh_conflict", "just refreshed") }
+          : { body: fresh };
+      },
+    });
+    await expect(apiRequest("/a")).resolves.toEqual({ ok: true });
+  });
+
+  it("sends the cookie only to sign-in endpoints", async () => {
+    tokenStorage.set("stale", 3600);
+    const { fn } = mockFetch({ "GET /a": onlyFresh, "POST /auth/refresh": { body: fresh } });
+    await apiRequest("/a");
+    expect(fn.mock.calls.map(([, init]) => init?.credentials)).toEqual(["omit", "include", "omit"]);
   });
 });

@@ -1,23 +1,22 @@
 /**
- * Access-token persistence.
+ * Access-token holder.
  *
- * The backend issues a short-lived JWT (ACCESS_TOKEN_EXPIRE_MINUTES, default 60) and no refresh
- * token yet (Phase 10). We keep it in localStorage so a reload does not log the user out, store
- * its expiry next to it, and treat an expired token as absent. Listeners are notified on change,
- * including changes made in other tabs (storage event).
+ * The short-lived access token is kept in memory only, so script injection cannot read it from
+ * storage. The long-lived refresh token is an httpOnly cookie that JavaScript never sees; after
+ * a reload the API client uses it to get a new access token. localStorage holds just a "signed
+ * in" flag: whether to try that, and the signal that another tab signed out.
  */
 
-const STORAGE_KEY = "agentwatch.auth";
+const SESSION_KEY = "agentwatch.session";
+/** Where earlier versions kept the token itself. */
+const LEGACY_KEY = "agentwatch.auth";
 /** Treat the token as expired slightly early so requests don't race the expiry. */
 const EXPIRY_SKEW_MS = 30_000;
 
-interface StoredToken {
-  accessToken: string;
-  expiresAt: number; // epoch ms
-}
-
-type Listener = (token: string | null) => void;
+type Listener = (signedIn: boolean) => void;
 const listeners = new Set<Listener>();
+
+let current: { accessToken: string; expiresAt: number } | null = null;
 
 function safeStorage(): Storage | null {
   try {
@@ -27,57 +26,44 @@ function safeStorage(): Storage | null {
   }
 }
 
-function read(): StoredToken | null {
-  const raw = safeStorage()?.getItem(STORAGE_KEY);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<StoredToken>;
-    if (typeof parsed.accessToken !== "string" || typeof parsed.expiresAt !== "number") {
-      return null;
-    }
-    return { accessToken: parsed.accessToken, expiresAt: parsed.expiresAt };
-  } catch {
-    return null;
-  }
-}
+safeStorage()?.removeItem(LEGACY_KEY);
 
-function notify(token: string | null): void {
-  for (const listener of listeners) listener(token);
+function notify(signedIn: boolean): void {
+  for (const listener of listeners) listener(signedIn);
 }
 
 export const tokenStorage = {
-  /** The stored token, or null when missing, malformed or expired. */
+  /** The access token, or null when there is none or it has (nearly) expired. */
   get(now: number = Date.now()): string | null {
-    const stored = read();
-    if (!stored) return null;
-    if (stored.expiresAt - EXPIRY_SKEW_MS <= now) {
-      safeStorage()?.removeItem(STORAGE_KEY);
-      return null;
-    }
-    return stored.accessToken;
+    if (current && current.expiresAt - EXPIRY_SKEW_MS <= now) current = null;
+    return current?.accessToken ?? null;
   },
 
-  /** Epoch ms when the stored token expires, or null. */
-  expiresAt(): number | null {
-    return read()?.expiresAt ?? null;
+  /** A session may exist, even if the access token has to be refreshed first. */
+  hasSession(): boolean {
+    return current !== null || safeStorage()?.getItem(SESSION_KEY) === "1";
   },
 
   set(accessToken: string, expiresInSeconds: number, now: number = Date.now()): void {
-    const value: StoredToken = { accessToken, expiresAt: now + expiresInSeconds * 1000 };
-    safeStorage()?.setItem(STORAGE_KEY, JSON.stringify(value));
-    notify(accessToken);
+    current = { accessToken, expiresAt: now + expiresInSeconds * 1000 };
+    safeStorage()?.setItem(SESSION_KEY, "1");
+    notify(true);
   },
 
   clear(): void {
-    const had = read() !== null;
-    safeStorage()?.removeItem(STORAGE_KEY);
-    if (had) notify(null);
+    const had = this.hasSession();
+    current = null;
+    safeStorage()?.removeItem(SESSION_KEY);
+    if (had) notify(false);
   },
 
   subscribe(listener: Listener): () => void {
     listeners.add(listener);
     const onStorage = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEY || event.key === null) listener(tokenStorage.get());
+      if (event.key !== SESSION_KEY && event.key !== null) return;
+      const signedIn = safeStorage()?.getItem(SESSION_KEY) === "1";
+      if (!signedIn) current = null;
+      listener(signedIn);
     };
     window.addEventListener("storage", onStorage);
     return () => {
@@ -87,4 +73,4 @@ export const tokenStorage = {
   },
 };
 
-export const TOKEN_STORAGE_KEY = STORAGE_KEY;
+export const SESSION_STORAGE_KEY = SESSION_KEY;

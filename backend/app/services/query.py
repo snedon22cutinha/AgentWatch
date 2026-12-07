@@ -46,7 +46,7 @@ from app.schemas.query import (
     TraceListItem,
 )
 from app.services.metrics import _is_llm
-from app.services.projects import get_owned_project
+from app.services.projects import get_readable_project, readable_by
 
 MAX_DETAIL_SPANS = 5000
 MAX_SAMPLE_TRACES = 5
@@ -254,7 +254,7 @@ async def list_traces(
     limit: int,
     include_total: bool,
 ) -> CursorPage[TraceListItem]:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     check_range(start, end)
     if sort not in TRACE_SORTS:
         raise BadRequestError(f"sort must be one of: {', '.join(TRACE_SORTS)}")
@@ -390,7 +390,7 @@ async def get_trace_detail(
             select(Trace, Agent.name)
             .join(Project, Project.id == Trace.project_id)
             .outerjoin(Agent, Agent.id == Trace.agent_id)
-            .where(Trace.id == trace_id, Project.owner_id == owner_id)
+            .where(Trace.id == trace_id, readable_by(owner_id))
         )
     ).first()
     if row is None:
@@ -497,7 +497,7 @@ async def list_spans(
     limit: int,
     include_total: bool,
 ) -> CursorPage[SpanListItem]:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     check_range(start, end)
     if sort not in SPAN_SORTS:
         raise BadRequestError(f"sort must be one of: {', '.join(SPAN_SORTS)}")
@@ -598,7 +598,7 @@ async def list_error_groups(
     limit: int,
     offset: int,
 ) -> tuple[list[ErrorGroup], int]:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     check_range(start, end)
     if sort not in ERROR_SORTS:
         raise BadRequestError(f"sort must be one of: {', '.join(ERROR_SORTS)}")
@@ -689,7 +689,7 @@ async def list_error_occurrences(
     limit: int,
     offset: int,
 ) -> tuple[list[ErrorOccurrence], int]:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     if not FINGERPRINT.match(fingerprint):
         raise NotFoundError("Error group not found")
     cond = and_(ErrorRecord.project_id == project_id, ErrorRecord.fingerprint == fingerprint)

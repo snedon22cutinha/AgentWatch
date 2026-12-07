@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import BadRequestError, ConflictError, NotFoundError, PermissionDeniedError
 from app.models import ModelPricing
 from app.schemas.pricing import PricingCreate, PricingUpdate
-from app.services.projects import get_owned_project
+from app.services.projects import get_owned_project, get_readable_project
 
 
 def normalize_provider(provider: str) -> str:
@@ -147,7 +147,7 @@ async def list_pricing(
     model: str | None = None,
 ) -> tuple[list[ModelPricing], int]:
     """The project's own entries plus the (read-only) global defaults."""
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     conditions = [or_(ModelPricing.project_id == project_id, ModelPricing.project_id.is_(None))]
     if provider:
         conditions.append(ModelPricing.provider == normalize_provider(provider))
@@ -172,7 +172,7 @@ async def list_pricing(
 async def get_visible_pricing(
     session: AsyncSession, owner_id: uuid.UUID, project_id: uuid.UUID, pricing_id: uuid.UUID
 ) -> ModelPricing:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     entry = await session.scalar(
         select(ModelPricing).where(
             ModelPricing.id == pricing_id,
@@ -191,6 +191,7 @@ async def update_pricing(
     pricing_id: uuid.UUID,
     data: PricingUpdate,
 ) -> ModelPricing:
+    await get_owned_project(session, owner_id, project_id)
     entry = await get_visible_pricing(session, owner_id, project_id, pricing_id)
     if entry.project_id is None:
         raise PermissionDeniedError("Global pricing is managed by the operator, not per project")

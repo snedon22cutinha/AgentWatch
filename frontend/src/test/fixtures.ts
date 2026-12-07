@@ -16,6 +16,8 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
     name: "Support bot",
     description: null,
     is_demo: false,
+    retention_days: null,
+    role: "owner",
     created_at: "2026-12-01T10:00:00Z",
     updated_at: "2026-12-01T10:00:00Z",
     ...overrides,

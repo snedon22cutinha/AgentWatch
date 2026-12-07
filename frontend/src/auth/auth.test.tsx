@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { tokenStorage } from "@/lib/tokenStorage";
+import { SESSION_STORAGE_KEY, tokenStorage } from "@/lib/tokenStorage";
 import { errorBody, mockFetch } from "@/test/fetchMock";
 import { makeProject, page, testUser } from "@/test/fixtures";
 import { renderApp } from "@/test/render";
@@ -34,9 +34,24 @@ describe("route guard", () => {
     );
   });
 
+  it("restores the session after a reload using the refresh cookie", async () => {
+    window.localStorage.setItem(SESSION_STORAGE_KEY, "1"); // memory is empty after a reload
+    const { calls } = mockFetch({
+      "POST /auth/refresh": {
+        body: { access_token: "renewed", token_type: "bearer", expires_in: 900 },
+      },
+      ...signedInRoutes,
+    });
+    renderApp("/");
+    expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument();
+    expect(tokenStorage.get()).toBe("renewed");
+    expect(calls.filter((c) => c.url.pathname === "/api/v1/auth/refresh")).toHaveLength(1);
+  });
+
   it("drops an invalid stored token and goes to /login", async () => {
     tokenStorage.set("revoked", 3600);
-    mockFetch({ "GET /auth/me": { status: 401, body: errorBody("authentication_failed", "x") } });
+    const refused = { status: 401, body: errorBody("authentication_failed", "x") };
+    mockFetch({ "GET /auth/me": refused, "POST /auth/refresh": refused });
     const { router } = renderApp("/");
     await screen.findByRole("heading", { name: "Sign in to AgentWatch" });
     expect(router.state.location.pathname).toBe("/login");
@@ -61,12 +76,14 @@ describe("route guard", () => {
 
   it("signs out: clears the token and returns to /login", async () => {
     tokenStorage.set("good", 3600);
-    mockFetch(signedInRoutes);
+    const { calls } = mockFetch({ ...signedInRoutes, "POST /auth/logout": { status: 204 } });
     const { router } = renderApp("/");
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await screen.findByRole("heading", { name: "Sign in to AgentWatch" });
     expect(tokenStorage.get()).toBeNull();
+    expect(tokenStorage.hasSession()).toBe(false);
     expect(router.state.location.pathname).toBe("/login");
+    expect(calls.some((c) => c.url.pathname === "/api/v1/auth/logout")).toBe(true);
   });
 });
 

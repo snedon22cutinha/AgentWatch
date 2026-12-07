@@ -72,6 +72,16 @@ def decode_access_token(token: str, settings: Settings) -> uuid.UUID:
         raise AuthenticationError("Invalid token") from exc
 
 
+def generate_refresh_token() -> tuple[str, str]:
+    """Return (raw_token, token_hash)."""
+    raw = secrets.token_urlsafe(48)
+    return raw, hash_refresh_token(raw)
+
+
+def hash_refresh_token(raw: str) -> str:
+    return hashlib.sha256(raw.encode()).hexdigest()  # 384 random bits: no salt needed
+
+
 def generate_api_key() -> tuple[str, str, str]:
     """Return (raw_key, display_prefix, key_hash). The raw key is shown to the user only once."""
     raw = API_KEY_PREFIX + secrets.token_urlsafe(32)

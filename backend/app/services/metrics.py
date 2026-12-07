@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy import BigInteger, Select, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import BadRequestError
@@ -26,7 +26,7 @@ from app.schemas.metrics import (
     TokenTotals,
     Window,
 )
-from app.services.projects import get_owned_project
+from app.services.projects import get_readable_project
 
 DEFAULT_WINDOW = timedelta(days=7)
 MAX_WINDOW = timedelta(days=366)
@@ -51,7 +51,10 @@ _has_usage = or_(
 )
 _is_llm = or_(Span.kind == "llm", Span.model.is_not(None), _has_usage)
 # per-span total: the provider's own total if given, else input + output when both are known
-_span_total = func.coalesce(Span.total_tokens, Span.input_tokens + Span.output_tokens)
+# Widened before adding: two large int4 counts would overflow inside PostgreSQL.
+_span_total = func.coalesce(
+    Span.total_tokens, cast(Span.input_tokens, BigInteger) + Span.output_tokens
+)
 
 
 def _span_filter(project_id: uuid.UUID, w: Window) -> tuple[Any, ...]:
@@ -117,7 +120,7 @@ def _trace_filter(project_id: uuid.UUID, w: Window) -> tuple[Any, ...]:
 async def summary(
     session: AsyncSession, owner_id: uuid.UUID, project_id: uuid.UUID, w: Window
 ) -> SummaryResponse:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     spans = (
         await session.execute(
             select(
@@ -170,7 +173,7 @@ async def summary(
 async def latency(
     session: AsyncSession, owner_id: uuid.UUID, project_id: uuid.UUID, w: Window
 ) -> LatencyResponse:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     traces = (
         await session.execute(
             select(*_latency_columns(Trace.duration_ms)).where(*_trace_filter(project_id, w))
@@ -192,7 +195,7 @@ async def latency(
 async def cost_by_model(
     session: AsyncSession, owner_id: uuid.UUID, project_id: uuid.UUID, w: Window, limit: int
 ) -> ModelCostResponse:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     query: Select[Any] = (
         select(Span.provider, Span.model, *_cost_columns())
         .where(*_span_filter(project_id, w), _is_llm)
@@ -214,7 +217,7 @@ async def cost_by_model(
 async def cost_by_agent(
     session: AsyncSession, owner_id: uuid.UUID, project_id: uuid.UUID, w: Window, limit: int
 ) -> AgentCostResponse:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     query: Select[Any] = (
         select(
             Agent.id.label("agent_id"),
@@ -243,7 +246,7 @@ async def cost_by_agent(
 async def slowest_traces(
     session: AsyncSession, owner_id: uuid.UUID, project_id: uuid.UUID, w: Window, limit: int
 ) -> SlowestResponse:
-    await get_owned_project(session, owner_id, project_id)
+    await get_readable_project(session, owner_id, project_id)
     rows = (
         await session.execute(
             select(Trace, Agent.name.label("agent_name"))

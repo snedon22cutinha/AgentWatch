@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 from app.schemas.common import Name, OptionalText
 
@@ -16,6 +17,7 @@ class ProjectCreate(BaseModel):
 class ProjectUpdate(BaseModel):
     name: Name | None = None
     description: OptionalText | None = None
+    retention_days: Annotated[int, Field(ge=1, le=3650, strict=True)] | None = None
 
     @model_validator(mode="after")
     def _name_not_null(self) -> ProjectUpdate:
@@ -31,5 +33,18 @@ class ProjectRead(BaseModel):
     name: str
     description: str | None
     is_demo: bool
+    retention_days: int | None  # null = telemetry is kept forever
+    role: Literal["owner", "viewer"]  # the requesting user's role
     created_at: datetime
     updated_at: datetime
+
+
+class MemberAdd(BaseModel):
+    email: EmailStr
+
+
+class MemberRead(BaseModel):
+    user_id: uuid.UUID
+    email: str
+    full_name: str | None
+    added_at: datetime

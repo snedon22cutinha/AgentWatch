@@ -14,5 +14,6 @@ export const queryKeys = {
   trace: (traceId: string) => ["trace", traceId] as const,
   errors: (projectId: string, ...rest: unknown[]) => ["errors", projectId, ...rest] as const,
   apiKeys: (projectId: string, ...rest: unknown[]) => ["apiKeys", projectId, ...rest] as const,
+  members: (projectId: string) => ["members", projectId] as const,
   pricing: (projectId: string, ...rest: unknown[]) => ["pricing", projectId, ...rest] as const,
 };

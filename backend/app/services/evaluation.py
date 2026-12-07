@@ -29,6 +29,7 @@ from app.models import (
     SpanStatus,
 )
 from app.schemas.evaluation import EvaluationRunOut, SpanEvaluationOut
+from app.services.projects import get_owned_project, readable_by
 from app.services.query import evaluation_out
 
 
@@ -102,11 +103,11 @@ async def create_auto_runs(
     return list(created)
 
 
-async def _owned_span(session: AsyncSession, owner_id: uuid.UUID, span_id: uuid.UUID) -> Span:
+async def _readable_span(session: AsyncSession, user_id: uuid.UUID, span_id: uuid.UUID) -> Span:
     span = await session.scalar(
         select(Span)
         .join(Project, Project.id == Span.project_id)
-        .where(Span.id == span_id, Project.owner_id == owner_id)
+        .where(Span.id == span_id, readable_by(user_id))
     )
     if span is None:
         raise NotFoundError("Span not found")  # other users' spans look identical to missing
@@ -140,7 +141,9 @@ async def request_span_evaluation(
     * A failed run is reset to pending with a fresh attempt budget: an explicit user request to
       try again (the only way a span is ever judged again under the same evaluator version).
     """
-    span = await _owned_span(session, owner_id, span_id)
+    span = await _readable_span(session, owner_id, span_id)
+    # Evaluating costs money, so it is a change: owner only.
+    await get_owned_project(session, owner_id, span.project_id)
     if not settings.evaluation_enabled:
         raise EvaluationDisabledError(
             "Quality evaluation is disabled on this server (set EVALUATION_ENABLED=true)"
@@ -203,7 +206,7 @@ async def request_span_evaluation(
 async def get_span_evaluation(
     session: AsyncSession, owner_id: uuid.UUID, span_id: uuid.UUID
 ) -> SpanEvaluationOut:
-    span = await _owned_span(session, owner_id, span_id)
+    span = await _readable_span(session, owner_id, span_id)
     runs = await session.scalars(
         select(EvaluationRun)
         .where(EvaluationRun.span_id == span.id)

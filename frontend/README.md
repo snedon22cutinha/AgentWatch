@@ -27,7 +27,13 @@ npm run dev                  # http://localhost:5173
 | `/models`                         | Tokens and cost by model, unknown prices flagged       | `analytics/breakdown?by=model`, `analytics/timeseries?model=` |
 | `/errors`, `/errors/:fingerprint` | Grouped errors, occurrences, link to the failing span  | `projects/{id}/errors`                                        |
 | `/quality`                        | The four dimensions over time and by model, low scores | `analytics/quality`, `analytics/quality/low-scores`           |
-| `/settings`                       | Projects, API keys (shown once), model pricing         | `projects`, `api-keys`, `pricing`                             |
+| `/settings`                       | Projects, retention, viewers, API keys, model pricing  | `projects`, `members`, `api-keys`, `pricing`                  |
+
+## Sessions
+
+The access token is kept in memory only. A reload or an expired token is renewed with the httpOnly refresh cookie; `localStorage` holds just a "signed in" flag. The cookie is `SameSite=Strict`, so the dashboard and API must be on the same site (`localhost` on two ports is fine). The backend's `CORS_ORIGINS` must list the dashboard's exact origin.
+
+Viewers of a shared project get a read-only Settings page without keys or members.
 
 ## Layout
 
@@ -48,3 +54,5 @@ Rules (see the root `CLAUDE.md`): no hardcoded metrics; unknown values render as
 docker build --build-arg VITE_API_BASE_URL=http://localhost:8000 -t agentwatch-frontend .
 docker run -p 8080:80 agentwatch-frontend
 ```
+
+The build argument also sets the API origin allowed by the Content-Security-Policy (`security-headers.conf`), so rebuild when the API moves.
