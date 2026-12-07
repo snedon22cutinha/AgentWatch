@@ -356,13 +356,13 @@ Accepted, not fixed:
 - The README quick start was followed on a clean copy (on ports 8001 and 8081): every service came up healthy.
 
 ### Not done / limits
-- **CI has never run on GitHub.** Its backend, SDK and frontend steps were replayed in Linux containers (Python 3.12, Node 22); the replayed backend run had 426 passes and 2 database connection timeouts reaching the host, and both tests pass in the local run. The SDK on Python 3.11 was not run.
+- **CI passed on GitHub** (2026-12-07, run 47882697604, commit `3a2609c`): backend 428, SDK 230 on Python 3.11 and 3.12, frontend 116, end to end 6. GitHub warns that `checkout@v4`, `setup-python@v5` and `setup-node@v4` target the deprecated Node 20.
 - Quality evaluation still has not called the real Gemini API; the end-to-end test runs with it off.
 - No TLS proxy, backup job or published images. The bundle-size warning from Phase 9 remains.
 
 ## Next up
 
-All planned phases are built. Still to verify: the first CI run on GitHub (the repository has no remote), and quality evaluation against the real Gemini API.
+All planned phases are built. Still to verify: quality evaluation against the real Gemini API (never called; it has only been tested against a mock).
 
 ## Open decisions
 
