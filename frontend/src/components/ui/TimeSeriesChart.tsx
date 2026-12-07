@@ -10,6 +10,7 @@ import {
 
 import type { Interval } from "@/types/analytics";
 
+import { AXIS_PROPS, GRID_STROKE, isolatedDot, TOOLTIP_PROPS } from "./chartStyle";
 import { formatBucket } from "./chartTime";
 
 export interface TimeSeriesPoint {
@@ -24,7 +25,7 @@ export function TimeSeriesChart({
   data,
   height = 240,
   formatValue = (v: number) => String(v),
-  color = "#4f46e5",
+  color = "#257de0",
   name = "Value",
   interval,
 }: {
@@ -39,16 +40,11 @@ export function TimeSeriesChart({
   return (
     <ResponsiveContainer width="100%" height={height}>
       <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-        <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
-        <XAxis
-          dataKey="t"
-          tickFormatter={axisDate}
-          tick={{ fontSize: 11 }}
-          stroke="#94a3b8"
-          minTickGap={24}
-        />
-        <YAxis tickFormatter={formatValue} tick={{ fontSize: 11 }} stroke="#94a3b8" width={56} />
+        <CartesianGrid stroke={GRID_STROKE} vertical={false} />
+        <XAxis dataKey="t" tickFormatter={axisDate} {...AXIS_PROPS} minTickGap={24} />
+        <YAxis tickFormatter={formatValue} {...AXIS_PROPS} width={56} />
         <Tooltip
+          {...TOOLTIP_PROPS}
           labelFormatter={(label) => axisDate(String(label))}
           formatter={(value) => [typeof value === "number" ? formatValue(value) : "—", name]}
         />
@@ -58,7 +54,7 @@ export function TimeSeriesChart({
           name={name}
           stroke={color}
           strokeWidth={2}
-          dot={{ r: 2 }}
+          dot={isolatedDot}
           connectNulls={false}
           isAnimationActive={false}
         />

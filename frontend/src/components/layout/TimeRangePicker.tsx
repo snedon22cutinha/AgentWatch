@@ -11,7 +11,7 @@ export function TimeRangePicker() {
         onChange={(e) => {
           if (isTimeRangePreset(e.target.value)) setPreset(e.target.value);
         }}
-        className="rounded-md border-0 py-1.5 pl-2 pr-8 text-sm text-slate-900 ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600"
+        className="rounded-md border-0 py-1.5 pl-2 pr-8 text-sm text-ink-900 ring-1 ring-inset ring-ink-300 focus:ring-2 focus:ring-accent-600"
       >
         {TIME_RANGE_PRESETS.map((p) => (
           <option key={p.value} value={p.value}>

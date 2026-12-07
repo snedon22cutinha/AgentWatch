@@ -17,7 +17,7 @@ export function ProjectSwitcher() {
       </button>
     );
   }
-  if (projects.length === 0) return <span className="text-sm text-slate-500">No projects yet</span>;
+  if (projects.length === 0) return <span className="text-sm text-ink-500">No projects yet</span>;
 
   return (
     <label className="flex items-center gap-2 text-sm">
@@ -25,7 +25,7 @@ export function ProjectSwitcher() {
       <select
         value={project?.id ?? ""}
         onChange={(e) => selectProject(e.target.value)}
-        className="max-w-[16rem] rounded-md border-0 py-1.5 pl-2 pr-8 text-sm text-slate-900 ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600"
+        className="max-w-[11rem] rounded-md border-0 py-1.5 pl-2 pr-8 text-sm text-ink-900 ring-1 ring-inset ring-ink-300 focus:ring-2 focus:ring-accent-600 sm:max-w-[16rem]"
       >
         {projects.map((p) => (
           <option key={p.id} value={p.id}>

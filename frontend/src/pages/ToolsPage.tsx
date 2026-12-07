@@ -53,7 +53,7 @@ function Tools({ project }: { project: Project }) {
               empty={<EmptyState description="No tool or API spans in this time range." />}
             />
             {data.items.length === 100 ? (
-              <p className="px-3 pt-2 text-xs text-slate-500">Showing the 100 busiest.</p>
+              <p className="px-3 pt-2 text-xs text-ink-500">Showing the 100 busiest.</p>
             ) : null}
           </>
         )}

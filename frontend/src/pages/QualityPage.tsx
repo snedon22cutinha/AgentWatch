@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { KpiCard } from "@/components/ui/KpiCard";
+import { KpiStrip } from "@/components/ui/KpiStrip";
 import { MultiSeriesChart } from "@/components/ui/MultiSeriesChart";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
@@ -69,7 +70,7 @@ function Quality({ project }: { project: Project }) {
     >
       {(data) => (
         <div className="space-y-4">
-          <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <KpiStrip className="grid-cols-2 xl:grid-cols-4">
             {data.overall.map((o) => (
               <KpiCard
                 key={o.dimension}
@@ -78,7 +79,7 @@ function Quality({ project }: { project: Project }) {
                 hint={`${formatNumber(o.count)} scores`}
               />
             ))}
-          </dl>
+          </KpiStrip>
           <Card title="Scores over time">
             <MultiSeriesChart
               rows={qualityRows(data)}
@@ -137,7 +138,7 @@ function LowScores({ project, from, to }: { project: Project; from: string; to: 
         return (
           <Link
             to={`/traces/${r.trace_id}?${params.toString()}`}
-            className="text-indigo-600 underline"
+            className="text-accent-600 underline"
           >
             {r.trace_name ?? "Open trace"}
           </Link>

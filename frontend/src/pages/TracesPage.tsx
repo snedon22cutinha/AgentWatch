@@ -126,7 +126,7 @@ function Filters({
             { value: "asc", label: "Ascending" },
           ]}
         />
-        <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
+        <label className="flex items-center gap-2 pb-2 text-sm text-ink-700">
           <input
             type="checkbox"
             checked={draft.hasError}
@@ -185,7 +185,7 @@ function Results({
       key: "name",
       header: "Trace",
       cell: (t) => (
-        <Link to={`/traces/${t.id}${search}`} className="font-medium text-indigo-600 underline">
+        <Link to={`/traces/${t.id}${search}`} className="font-medium text-accent-600 underline">
           {t.name}
         </Link>
       ),
@@ -219,7 +219,12 @@ function Results({
         </>
       ),
     },
-    { key: "models", header: "Models", cell: (t) => t.models.join(", ") || UNKNOWN },
+    {
+      key: "models",
+      className: "font-mono text-[13px]",
+      header: "Models",
+      cell: (t) => t.models.join(", ") || UNKNOWN,
+    },
   ];
 
   return (
@@ -237,7 +242,7 @@ function Results({
             {data.items.length > 0 || cursors.length > 1 ? (
               <nav
                 aria-label="Pagination"
-                className="flex items-center justify-between border-t border-slate-100 px-3 py-2 text-sm text-slate-600"
+                className="flex items-center justify-between border-t border-ink-100 px-3 py-2 text-sm text-ink-600"
               >
                 <p>
                   Page {cursors.length}

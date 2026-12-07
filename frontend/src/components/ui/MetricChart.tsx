@@ -15,6 +15,8 @@ export function MetricChart({
   metric,
   interval,
   formatValue,
+  height = 200,
+  className,
 }: {
   title: string;
   projectId: string;
@@ -22,6 +24,8 @@ export function MetricChart({
   metric: Metric;
   interval: Interval;
   formatValue: (value: number) => string;
+  height?: number;
+  className?: string;
 }) {
   const query = useQuery({
     queryKey: queryKeys.analytics(projectId, "series", metric, interval, window.from, window.to),
@@ -32,6 +36,8 @@ export function MetricChart({
   return (
     <ChartCard
       title={title}
+      height={height}
+      className={className}
       isLoading={query.isPending}
       error={query.error}
       onRetry={() => void query.refetch()}
@@ -40,6 +46,7 @@ export function MetricChart({
     >
       <TimeSeriesChart
         name={title}
+        height={height}
         interval={interval}
         formatValue={formatValue}
         data={points.map((p) => ({ t: p.bucket_start, value: p.value }))}

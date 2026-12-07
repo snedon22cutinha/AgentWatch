@@ -11,11 +11,11 @@ import { StatusBadge } from "../ui/StatusBadge";
 export function TextBlock({ label, text }: { label: string; text: string | null }) {
   return (
     <div>
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</h3>
+      <h3 className="text-sm font-medium text-ink-700">{label}</h3>
       {text === null ? (
-        <p className="mt-1 text-sm text-slate-400">Not recorded</p>
+        <p className="mt-1 text-sm text-ink-400">Not recorded</p>
       ) : (
-        <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md bg-slate-50 p-3 text-xs text-slate-800">
+        <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md bg-ink-50 p-3 text-xs text-ink-800">
           {text}
         </pre>
       )}
@@ -43,19 +43,19 @@ const isDimension = (d: string): d is (typeof DIMENSIONS)[number] =>
 
 export function EvaluationList({ evaluations }: { evaluations: Evaluation[] }) {
   const shown = evaluations.filter((e) => isDimension(e.dimension));
-  if (shown.length === 0) return <p className="text-sm text-slate-400">Not evaluated</p>;
+  if (shown.length === 0) return <p className="text-sm text-ink-400">Not evaluated</p>;
   return (
     <ul className="space-y-2 text-sm">
       {shown.map((e) => (
         <li key={e.id}>
           <div className="flex items-center gap-2">
-            <span className="font-medium text-slate-700">
+            <span className="font-medium text-ink-700">
               {isDimension(e.dimension) ? DIMENSION_LABELS[e.dimension] : e.dimension}
             </span>
             <span className="tabular-nums">{formatScore(e.score)}</span>
             {e.status === "completed" ? null : <StatusBadge status={e.status} />}
           </div>
-          {e.rationale ? <p className="text-slate-500">{e.rationale}</p> : null}
+          {e.rationale ? <p className="text-ink-500">{e.rationale}</p> : null}
         </li>
       ))}
     </ul>
@@ -65,8 +65,8 @@ export function EvaluationList({ evaluations }: { evaluations: Evaluation[] }) {
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <dt className="text-xs text-slate-500">{label}</dt>
-      <dd className="text-sm text-slate-800">{children}</dd>
+      <dt className="text-xs text-ink-500">{label}</dt>
+      <dd className="font-mono text-[13px] text-ink-800">{children}</dd>
     </div>
   );
 }
@@ -88,7 +88,7 @@ export function SpanDetailPanel({ span }: { span: Span }) {
           <Fact label="Estimated cost">
             {formatCurrency(span.estimated_cost_usd, span.cost_status ? "unknown" : UNKNOWN)}
             {span.pricing_version === null ? null : (
-              <span className="text-xs text-slate-500"> (price v{span.pricing_version})</span>
+              <span className="text-xs text-ink-500"> (price v{span.pricing_version})</span>
             )}
           </Fact>
           <Fact label="Provider-reported cost">
@@ -101,9 +101,7 @@ export function SpanDetailPanel({ span }: { span: Span }) {
         <TextBlock label="Input" text={span.input} />
         <TextBlock label="Output" text={span.output} />
         <div>
-          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Quality scores
-          </h3>
+          <h3 className="mb-1 text-sm font-medium text-ink-700">Quality scores</h3>
           <EvaluationList evaluations={span.evaluations} />
         </div>
         {Object.keys(span.attributes).length > 0 ? (

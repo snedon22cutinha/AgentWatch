@@ -153,11 +153,11 @@ function Groups({
         <>
           <Link
             to={`/errors/${encodeURIComponent(g.fingerprint)}${search}`}
-            className="font-medium text-indigo-600 underline"
+            className="font-medium text-accent-600 underline"
           >
             {g.error_type}
           </Link>
-          <p className="max-w-md break-words text-slate-500">{g.sample_message ?? UNKNOWN}</p>
+          <p className="max-w-md break-words text-ink-500">{g.sample_message ?? UNKNOWN}</p>
         </>
       ),
     },
@@ -177,7 +177,7 @@ function Groups({
         g.sample_trace_ids[0] ? (
           <Link
             to={`/traces/${g.sample_trace_ids[0]}${search}`}
-            className="text-indigo-600 underline"
+            className="text-accent-600 underline"
           >
             Open
           </Link>

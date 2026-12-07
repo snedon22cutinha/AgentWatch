@@ -42,7 +42,7 @@ export function DataTable<T>({
   return (
     <div>
       <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-slate-200 text-sm">
+        <table className="min-w-full divide-y divide-ink-200 text-sm">
           {caption ? <caption className="sr-only">{caption}</caption> : null}
           <thead>
             <tr>
@@ -51,7 +51,7 @@ export function DataTable<T>({
                   key={col.key}
                   scope="col"
                   className={cn(
-                    "whitespace-nowrap px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500",
+                    "whitespace-nowrap px-3 py-2 text-xs font-medium text-ink-500 first:pl-0 last:pr-0",
                     col.align === "right" ? "text-right" : "text-left",
                   )}
                 >
@@ -60,19 +60,19 @@ export function DataTable<T>({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-ink-100">
             {rows.map((row) => (
               <tr
                 key={rowKey(row)}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
-                className={cn(onRowClick && "cursor-pointer hover:bg-slate-50")}
+                className={cn(onRowClick && "cursor-pointer hover:bg-ink-50")}
               >
                 {columns.map((col) => (
                   <td
                     key={col.key}
                     className={cn(
-                      "whitespace-nowrap px-3 py-2 text-slate-700",
-                      col.align === "right" && "text-right tabular-nums",
+                      "whitespace-nowrap px-3 py-1.5 text-ink-700 first:pl-0 last:pr-0",
+                      col.align === "right" && "text-right font-mono text-[13px] tabular-nums",
                       col.className,
                     )}
                   >

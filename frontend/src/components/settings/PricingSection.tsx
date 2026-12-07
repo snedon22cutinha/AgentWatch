@@ -148,7 +148,7 @@ export function PricingSection({ project }: { project: Project }) {
     >
       <div className="space-y-4">
         {result ? (
-          <p role="status" className="text-sm text-slate-700">
+          <p role="status" className="text-sm text-ink-700">
             Checked {formatNumber(result.examined)} spans: {formatNumber(result.changed)} updated,{" "}
             {formatNumber(result.no_pricing)} still without a price, {formatNumber(result.no_usage)}{" "}
             without token usage.
@@ -174,7 +174,7 @@ export function PricingSection({ project }: { project: Project }) {
                 {...text("effectiveFrom")}
               />
               <FormField label="Source note (optional)" maxLength={2000} {...text("note")} />
-              <label className="flex items-center gap-2 pt-6 text-sm text-slate-700">
+              <label className="flex items-center gap-2 pt-6 text-sm text-ink-700">
                 <input
                   type="checkbox"
                   checked={form.matchPrefix}

@@ -4,19 +4,19 @@ import type { CostStatus, EvaluationRunStatus, SpanStatus, TraceStatus } from "@
 export type BadgeStatus = TraceStatus | SpanStatus | EvaluationRunStatus | CostStatus;
 
 const STYLES: Record<BadgeStatus, { label: string; className: string }> = {
-  success: { label: "Success", className: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
-  ok: { label: "OK", className: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
+  success: { label: "Success", className: "text-emerald-600" },
+  ok: { label: "OK", className: "text-emerald-600" },
   completed: {
     label: "Completed",
-    className: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
+    className: "text-emerald-600",
   },
-  error: { label: "Error", className: "bg-red-50 text-red-700 ring-red-600/20" },
-  failed: { label: "Failed", className: "bg-red-50 text-red-700 ring-red-600/20" },
-  running: { label: "Running", className: "bg-sky-50 text-sky-700 ring-sky-600/20" },
-  pending: { label: "Pending", className: "bg-slate-100 text-slate-600 ring-slate-500/20" },
-  estimated: { label: "Estimated", className: "bg-slate-100 text-slate-600 ring-slate-500/20" },
-  no_usage: { label: "No usage", className: "bg-amber-50 text-amber-700 ring-amber-600/20" },
-  no_pricing: { label: "Unknown price", className: "bg-amber-50 text-amber-700 ring-amber-600/20" },
+  error: { label: "Error", className: "text-red-600" },
+  failed: { label: "Failed", className: "text-red-600" },
+  running: { label: "Running", className: "text-accent-500" },
+  pending: { label: "Pending", className: "text-ink-400" },
+  estimated: { label: "Estimated", className: "text-ink-400" },
+  no_usage: { label: "No usage", className: "text-amber-500" },
+  no_pricing: { label: "Unknown price", className: "text-amber-500" },
 };
 
 export function StatusBadge({
@@ -29,16 +29,18 @@ export function StatusBadge({
 }) {
   const style = (STYLES as Record<string, (typeof STYLES)[BadgeStatus] | undefined>)[status] ?? {
     label: status,
-    className: "bg-slate-100 text-slate-600 ring-slate-500/20",
+    className: "text-ink-400",
   };
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
-        style.className,
+        "inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-ink-700",
         className,
       )}
     >
+      <span aria-hidden="true" className={cn("text-[9px] leading-none", style.className)}>
+        ●
+      </span>
       {style.label}
     </span>
   );

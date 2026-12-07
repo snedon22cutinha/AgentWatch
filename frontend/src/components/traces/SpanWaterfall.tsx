@@ -28,14 +28,14 @@ export function SpanWaterfall({
     });
 
   return (
-    <ul aria-label="Spans" className="divide-y divide-slate-100 text-sm">
+    <ul aria-label="Spans" className="divide-y divide-ink-100 text-sm">
       {visibleSpans(spans, collapsed).map(({ span, hasChildren }) => {
         const bar = barGeometry(span, total);
         const isError = span.status === "error";
         return (
           <li
             key={span.id}
-            className={cn("flex items-center gap-2", span.id === selectedId && "bg-indigo-50")}
+            className={cn("flex items-center gap-2", span.id === selectedId && "bg-accent-50")}
           >
             <div
               className="flex w-1/2 min-w-0 items-center gap-1"
@@ -47,7 +47,7 @@ export function SpanWaterfall({
                   onClick={() => toggle(span.id)}
                   aria-expanded={!collapsed.has(span.id)}
                   aria-label={`Toggle children of ${span.name}`}
-                  className="w-5 shrink-0 text-slate-500"
+                  className="w-5 shrink-0 text-ink-500"
                 >
                   {collapsed.has(span.id) ? "▸" : "▾"}
                 </button>
@@ -60,10 +60,8 @@ export function SpanWaterfall({
                 aria-current={span.id === selectedId || undefined}
                 className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
               >
-                <span className="rounded bg-slate-100 px-1.5 text-xs text-slate-600">
-                  {span.kind}
-                </span>
-                <span className={cn("truncate", isError ? "text-red-700" : "text-slate-800")}>
+                <span className="w-10 shrink-0 font-mono text-xs text-ink-500">{span.kind}</span>
+                <span className={cn("truncate", isError ? "text-red-700" : "text-ink-800")}>
                   {span.name}
                 </span>
                 {isError ? <span className="text-xs font-medium text-red-700">Error</span> : null}
@@ -74,13 +72,13 @@ export function SpanWaterfall({
                 <span
                   className={cn(
                     "absolute inset-y-0 min-w-[2px] rounded-sm",
-                    isError ? "bg-red-500" : "bg-indigo-500",
+                    isError ? "bg-red-500" : "bg-accent-500",
                   )}
                   style={{ left: `${bar.left}%`, width: `${bar.width}%` }}
                 />
               )}
             </div>
-            <span className="w-20 shrink-0 pr-2 text-right tabular-nums text-slate-600">
+            <span className="w-20 shrink-0 text-right font-mono text-[13px] tabular-nums text-ink-600">
               {formatDuration(span.duration_ms)}
             </span>
           </li>

@@ -88,7 +88,7 @@ function EditProject({ project }: { project: Project }) {
   });
 
   return (
-    <div className="space-y-4 border-t border-slate-100 pt-4">
+    <div className="space-y-4 border-t border-ink-100 pt-4">
       <form
         aria-label="Edit project"
         className="space-y-3"
@@ -126,7 +126,7 @@ function EditProject({ project }: { project: Project }) {
       <details>
         <summary className="cursor-pointer text-sm text-red-700">Delete this project</summary>
         <div className="mt-2 space-y-2">
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-ink-600">
             This permanently deletes “{project.name}” with all its traces, API keys and prices.
           </p>
           <div className="flex flex-wrap items-end gap-3">
@@ -223,7 +223,7 @@ function SharedProject({ project }: { project: Project }) {
     onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.projects.all }),
   });
   return (
-    <div className="space-y-2 border-t border-slate-100 pt-4 text-sm text-slate-600">
+    <div className="space-y-2 border-t border-ink-100 pt-4 text-sm text-ink-600">
       <p>
         You have view-only access to “{project.name}”. Its owner manages settings, keys and members.
       </p>

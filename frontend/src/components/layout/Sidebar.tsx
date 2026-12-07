@@ -3,29 +3,38 @@ import { NavLink } from "react-router";
 import { useGlobalSearch } from "@/hooks/useGlobalSearch";
 import { cn } from "@/lib/cn";
 
-import { NAV_ITEMS } from "./navigation";
+import { NAV_GROUPS } from "./navigation";
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const search = useGlobalSearch();
   return (
-    <nav aria-label="Main" className="flex flex-col gap-1 p-3">
-      {NAV_ITEMS.map((item) => (
-        <NavLink
-          key={item.to}
-          to={{ pathname: item.to, search }}
-          end={"end" in item ? item.end : false}
-          onClick={onNavigate}
-          className={({ isActive }) =>
-            cn(
-              "rounded-md px-3 py-2 text-sm font-medium",
-              isActive
-                ? "bg-indigo-50 text-indigo-700"
-                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
-            )
-          }
+    <nav aria-label="Main" className="flex flex-1 flex-col px-2 py-2">
+      {NAV_GROUPS.map((group) => (
+        <ul
+          key={group[0].to}
+          className="border-t border-ink-700 py-2 first:border-t-0 last:mt-auto last:border-t"
         >
-          {item.label}
-        </NavLink>
+          {group.map((item) => (
+            <li key={item.to}>
+              <NavLink
+                to={{ pathname: item.to, search }}
+                end={"end" in item ? item.end : false}
+                onClick={onNavigate}
+                className={({ isActive }) =>
+                  cn(
+                    "block rounded-md px-3 py-1.5 text-sm",
+                    "focus-visible:outline focus-visible:outline-2 focus-visible:outline-white",
+                    isActive
+                      ? "bg-ink-50 font-medium text-ink-900"
+                      : "text-ink-300 hover:bg-ink-800 hover:text-white",
+                  )
+                }
+              >
+                {item.label}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
       ))}
     </nav>
   );

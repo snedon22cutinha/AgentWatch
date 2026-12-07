@@ -6,6 +6,7 @@ import { ProjectGate } from "@/components/layout/ProjectGate";
 import { Card } from "@/components/ui/Card";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { KpiCard } from "@/components/ui/KpiCard";
+import { KpiStrip } from "@/components/ui/KpiStrip";
 import { MetricChart } from "@/components/ui/MetricChart";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useTimeRange } from "@/hooks/useTimeRange";
@@ -48,7 +49,7 @@ function Overview({ project }: { project: Project }) {
           <ErrorState error={summary.error} onRetry={() => void summary.refetch()} />
         </Card>
       ) : (
-        <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <KpiStrip className="grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
           <KpiCard
             label="Traces"
             loading={loading}
@@ -88,36 +89,49 @@ function Overview({ project }: { project: Project }) {
             value={formatScore(quality?.avg)}
             hint={quality ? `${formatNumber(quality.count)} scores (0–1)` : null}
           />
-        </dl>
+        </KpiStrip>
       )}
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-x-8 gap-y-2 xl:grid-cols-6">
         <MetricChart
           title="Traces over time"
+          className="xl:col-span-4"
+          height={280}
           metric="traces"
           formatValue={formatNumber}
           {...chart}
         />
-        <MetricChart title="Failed traces" metric="errors" formatValue={formatNumber} {...chart} />
+        <MetricChart
+          title="Failed traces"
+          className="xl:col-span-2"
+          height={280}
+          metric="errors"
+          formatValue={formatNumber}
+          {...chart}
+        />
         <MetricChart
           title="Success rate over time"
+          className="xl:col-span-3"
           metric="success_rate"
           formatValue={(v) => formatPercent(v, 0)}
           {...chart}
         />
         <MetricChart
           title="p95 latency over time"
+          className="xl:col-span-3"
           metric="latency_p95"
           formatValue={formatDuration}
           {...chart}
         />
         <MetricChart
           title="Tokens over time"
+          className="xl:col-span-3"
           metric="tokens"
           formatValue={(v) => formatNumber(v, { compact: true })}
           {...chart}
         />
         <MetricChart
           title="Estimated cost over time"
+          className="xl:col-span-3"
           metric="cost"
           formatValue={formatCurrency}
           {...chart}

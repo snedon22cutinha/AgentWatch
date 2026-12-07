@@ -13,6 +13,7 @@ import { UNKNOWN } from "@/lib/format";
 import type { ChartRow } from "@/lib/series";
 import type { Interval } from "@/types/analytics";
 
+import { AXIS_PROPS, GRID_STROKE, isolatedDot, TOOLTIP_PROPS } from "./chartStyle";
 import { formatBucket } from "./chartTime";
 
 /** Categorical colours in fixed order (colour-blind checked). At most four series per chart. */
@@ -47,27 +48,27 @@ export function MultiSeriesChart({
     <div>
       <ResponsiveContainer width="100%" height={height}>
         <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-          <CartesianGrid stroke="#e2e8f0" vertical={false} />
+          <CartesianGrid stroke={GRID_STROKE} vertical={false} />
           <XAxis
             dataKey="t"
             tickFormatter={(t: string) => formatBucket(t, interval)}
-            tick={{ fontSize: 11 }}
-            stroke="#94a3b8"
+            {...AXIS_PROPS}
             minTickGap={24}
           />
           <YAxis
             domain={yDomain}
             tickFormatter={formatValue}
-            tick={{ fontSize: 11 }}
-            stroke="#94a3b8"
+            {...AXIS_PROPS}
+            axisLine={false}
             width={56}
           />
           <Tooltip
+            {...TOOLTIP_PROPS}
             labelFormatter={(t) => formatBucket(String(t), interval)}
             formatter={(value) => (typeof value === "number" ? formatValue(value) : UNKNOWN)}
           />
           <Legend
-            formatter={(value: string) => <span className="text-xs text-slate-600">{value}</span>}
+            formatter={(value: string) => <span className="text-xs text-ink-600">{value}</span>}
           />
           {series.map((s, i) => (
             <Line
@@ -77,14 +78,14 @@ export function MultiSeriesChart({
               name={s.label}
               stroke={SERIES_COLORS[i % SERIES_COLORS.length]}
               strokeWidth={2}
-              dot={{ r: 2 }}
+              dot={isolatedDot}
               connectNulls={false}
               isAnimationActive={false}
             />
           ))}
         </LineChart>
       </ResponsiveContainer>
-      <details className="mt-2 text-xs text-slate-600">
+      <details className="mt-2 text-xs text-ink-600">
         <summary className="cursor-pointer">View as table</summary>
         <div className="mt-2 max-h-48 overflow-auto">
           <table className="min-w-full tabular-nums">

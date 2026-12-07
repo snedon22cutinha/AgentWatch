@@ -16,6 +16,7 @@ export function ChartCard({
   isEmpty,
   onRetry,
   height = 240,
+  className,
   children,
 }: {
   title: ReactNode;
@@ -24,6 +25,7 @@ export function ChartCard({
   isEmpty: boolean;
   onRetry?: () => void;
   height?: number;
+  className?: string;
   children: ReactNode;
 }) {
   let body: ReactNode;
@@ -32,7 +34,7 @@ export function ChartCard({
   else if (isEmpty) body = <EmptyState />;
   else body = children;
   return (
-    <Card title={title}>
+    <Card title={title} className={className}>
       <div style={{ minHeight: height }} className="flex flex-col justify-center">
         {body}
       </div>

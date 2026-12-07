@@ -22,7 +22,7 @@ export function Pagination({
   return (
     <nav
       aria-label="Pagination"
-      className="flex items-center justify-between border-t border-slate-100 px-3 py-2 text-sm text-slate-600"
+      className="flex items-center justify-between border-t border-ink-100 px-3 py-2 text-sm text-ink-600"
     >
       <p>
         Showing <span className="font-medium">{formatNumber(first)}</span>–

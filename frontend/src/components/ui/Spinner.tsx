@@ -3,7 +3,7 @@ import { cn } from "@/lib/cn";
 export function Spinner({ className, label = "Loading" }: { className?: string; label?: string }) {
   return (
     <span role="status" aria-label={label} className={cn("inline-block", className)}>
-      <svg className="h-5 w-5 animate-spin text-indigo-600" viewBox="0 0 24 24" fill="none">
+      <svg className="h-5 w-5 animate-spin text-accent-600" viewBox="0 0 24 24" fill="none">
         <circle
           className="opacity-25"
           cx="12"
@@ -24,7 +24,7 @@ export function Spinner({ className, label = "Loading" }: { className?: string; 
 
 export function FullPageSpinner({ label = "Loading…" }: { label?: string }) {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-3 text-sm text-slate-500">
+    <div className="flex min-h-screen flex-col items-center justify-center gap-3 text-sm text-ink-500">
       <Spinner label={label} />
       <p>{label}</p>
     </div>

@@ -14,6 +14,7 @@ import { SpanWaterfall } from "@/components/traces/SpanWaterfall";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { KpiCard } from "@/components/ui/KpiCard";
+import { KpiStrip } from "@/components/ui/KpiStrip";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -42,7 +43,7 @@ export function TraceDetailPage() {
 
   return (
     <div className="space-y-4">
-      <Link to={`/traces${search}`} className="text-sm text-indigo-600 underline">
+      <Link to={`/traces${search}`} className="text-sm text-accent-600 underline">
         ← All traces
       </Link>
       <QueryBoundary query={query} errorTitle="Couldn't load this trace">
@@ -68,7 +69,7 @@ function Trace({ trace }: { trace: TraceDetail }) {
         <PageHeader title={trace.name} description={formatDateTime(trace.started_at)} />
         <StatusBadge status={trace.status} />
       </div>
-      <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <KpiStrip className="grid-cols-2 xl:grid-cols-4">
         <KpiCard label="Duration" value={formatDuration(trace.duration_ms)} />
         <KpiCard
           label="Tokens in / out"
@@ -84,7 +85,7 @@ function Trace({ trace }: { trace: TraceDetail }) {
           }
         />
         <KpiCard label="Errors" value={formatNumber(trace.error_count)} />
-      </dl>
+      </KpiStrip>
       {trace.error ? <ErrorBlock error={trace.error} /> : null}
       <Card title="Timeline">
         {trace.spans_truncated ? (

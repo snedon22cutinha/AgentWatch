@@ -35,7 +35,7 @@ export function ProjectGate({ children }: { children: (project: Project) => Reac
           title="No projects yet"
           description="Create a project in Settings, then send telemetry with the SDK."
           action={
-            <Link to={`/settings${search}`} className="text-sm text-indigo-600 underline">
+            <Link to={`/settings${search}`} className="text-sm text-accent-600 underline">
               Go to Settings
             </Link>
           }

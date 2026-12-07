@@ -22,7 +22,7 @@ export function ErrorDetailPage() {
   const { fingerprint = "" } = useParams();
   return (
     <div className="space-y-4">
-      <Link to={`/errors${search}`} className="text-sm text-indigo-600 underline">
+      <Link to={`/errors${search}`} className="text-sm text-accent-600 underline">
         ← All errors
       </Link>
       <PageHeader title="Error occurrences" description="Every occurrence, across all time." />
@@ -62,7 +62,7 @@ function Occurrences({ project, fingerprint }: { project: Project; fingerprint: 
                 o.trace_id ? (
                   <Link
                     to={traceLink(o.trace_id, o.span_id, search)}
-                    className="text-sm text-indigo-600 underline"
+                    className="text-sm text-accent-600 underline"
                   >
                     View trace
                   </Link>

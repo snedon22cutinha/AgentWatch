@@ -10,14 +10,15 @@ export function AuthLayout({
   footer: ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
+    <div className="min-h-screen px-6 py-10 sm:px-16 sm:py-20">
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center gap-2">
-          <img src="/favicon.svg" alt="" className="h-10 w-10" />
-          <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
+        <div className="mb-10 flex items-center gap-2 font-semibold text-ink-900">
+          <img src="/favicon.svg" alt="" className="h-6 w-6" />
+          AgentWatch
         </div>
-        <div className="rounded-lg bg-white p-6 shadow-sm ring-1 ring-slate-200">{children}</div>
-        <p className="mt-4 text-center text-sm text-slate-600">{footer}</p>
+        <h1 className="mb-6 text-2xl font-semibold tracking-tight text-ink-900">{title}</h1>
+        {children}
+        <p className="mt-6 border-t border-ink-200 pt-4 text-sm text-ink-600">{footer}</p>
       </div>
     </div>
   );

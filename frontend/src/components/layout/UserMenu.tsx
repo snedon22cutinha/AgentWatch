@@ -7,7 +7,7 @@ export function UserMenu() {
   if (!user) return null;
   return (
     <div className="flex items-center gap-3">
-      <span className="hidden text-sm text-slate-600 sm:inline" title={user.email}>
+      <span className="hidden text-sm text-ink-600 sm:inline" title={user.email}>
         {user.full_name ?? user.email}
       </span>
       <Button variant="ghost" size="sm" onClick={logout}>

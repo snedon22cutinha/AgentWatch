@@ -139,7 +139,7 @@ function Models({ project }: { project: Project }) {
             {charted.length > 0 ? (
               <>
                 {data.items.length > charted.length ? (
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-ink-500">
                     Charts show the {charted.length} most-called models; the table lists all.
                   </p>
                 ) : null}

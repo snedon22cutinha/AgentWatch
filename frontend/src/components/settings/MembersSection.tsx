@@ -61,7 +61,7 @@ export function MembersSection({ project }: { project: Project }) {
   return (
     <Card title={`Viewers — ${project.name}`}>
       <div className="space-y-4">
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-ink-600">
           Viewers can see this project's traces, prompts, responses and costs. They cannot change
           anything.
         </p>

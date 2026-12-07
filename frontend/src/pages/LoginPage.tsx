@@ -46,7 +46,7 @@ export function LoginPage() {
           <Link
             to="/register"
             state={location.state as unknown}
-            className="font-medium text-indigo-600 hover:text-indigo-500"
+            className="font-medium text-accent-600 hover:text-accent-500"
           >
             Create one
           </Link>
