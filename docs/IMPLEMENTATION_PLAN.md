@@ -135,10 +135,11 @@ No hallucination/groundedness/faithfulness/factual-verification/unsupported-clai
 
 ---
 
-## Phase 8 — Frontend foundation
+## Phase 8 — Frontend foundation  ✅ (React Router 7 instead of 6 for security fixes; see PROJECT_STATUS.md)
 
 - Vite + React + TypeScript (strict), Tailwind, React Router, TanStack Query, Recharts, ESLint/Prettier, Vitest.
 - `src/api/client.ts` (base URL from `VITE_API_BASE_URL`, error normalization), typed endpoint modules.
+- Auth integration: login, registration, current user (`/auth/me`), access-token storage and expiry, route guards, logout on 401.
 - App shell: sidebar navigation, project switcher, global time-range picker (in URL query params).
 - Shared components: KPI card, chart wrappers, data table with pagination, status badge, loading/empty/error states.
 - `frontend/Dockerfile` (multi-stage build served by nginx).

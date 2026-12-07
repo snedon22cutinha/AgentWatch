@@ -1,6 +1,6 @@
 # AgentWatch — Project Status
 
-Last updated: 2026-12-07 (Phase 7 background worker and quality evaluation added)
+Last updated: 2026-12-07 (Phase 8 frontend foundation added)
 
 Legend: ✅ done · 🔄 in progress · ⏳ pending
 
@@ -14,8 +14,8 @@ Legend: ✅ done · 🔄 in progress · ⏳ pending
 | 5 | Query APIs (trace list/detail, filters, error log) | ✅ |
 | 6 | Analytics APIs (aggregations over real data) | ✅ |
 | 7 | Background worker & quality evaluation (4 dimensions) | ✅ |
-| 8 | Frontend foundation (Vite, Tailwind, routing, API client) | ⏳ **next** |
-| 9 | Dashboard pages | ⏳ |
+| 8 | Frontend foundation (Vite, Tailwind, routing, API client, auth) | ✅ |
+| 9 | Dashboard pages | ⏳ **next** |
 | 10 | Hardening (rate limiting, retention, refresh tokens, security review) | ⏳ |
 | 11 | Full Docker Compose (worker, frontend), CI, end-to-end test, final docs | ⏳ |
 
@@ -112,7 +112,7 @@ contract**; it has not been tested against the real backend.
 - At ingest: agents created by name, LLM spans priced via `price_span` (NULL when no usage/price), trace token/cost totals recomputed from spans, error rows (+ fingerprint grouping with numbers normalised) written and `error_count` set. Trace duration is stored as the SDK measured it.
 - Tests: 40 API tests (`test_ingest.py`: contract, idempotency, ordering, cost/usage, errors, ~20 validation cases, hostile input, limits, auth/revocation, project scoping) and an end-to-end test running the **real SDK over HTTP against a real uvicorn process and PostgreSQL** (`test_sdk_end_to_end.py`). Mutation spot-checks (parent-trace guard, pricing call, placeholder upsert) make tests fail as expected.
 - **Results:** backend **147 passed**; SDK 218 passed (unchanged); `ruff`, `mypy app`, `alembic check` clean.
-- Not done / limits: no rate limiting (Phase 10); evaluation enqueue (Phase 7) is not wired; request-level retries rely on idempotency; very large batches are processed in one transaction; an `agentwatch` SDK install is not required by the backend (the e2e test imports it from `../sdk`).
+- Not done / limits: no rate limiting (Phase 10); evaluation enqueue was not wired yet (done in Phase 7); request-level retries rely on idempotency; very large batches are processed in one transaction; an `agentwatch` SDK install is not required by the backend (the e2e test imports it from `../sdk`).
 
 ## Phase 4 — Token usage, latency and cost (completed 2026-12-07)
 
@@ -197,7 +197,7 @@ Reads exactly what Phase 2 ingestion stores and what Phase 4 computes (NULL = un
 - **Dispatch** (`services/evaluation_dispatch.py`): publishing is best-effort. Failures are logged and open a 30 s circuit breaker. The beat task `agentwatch.dispatch_pending_evaluations` (every 60 s) re-sends pending runs that were never delivered, and runs whose worker died (lease expired).
 - **Worker** (`services/evaluation_runner.py`, `workers/tasks.py`, `workers/celery_app.py`): `agentwatch.evaluate_run` claims the run in one committed UPDATE (`attempts < max_attempts`, not leased, backoff elapsed → `running`, `attempts + 1`, lease), makes **one** judge call, then finalises fenced on `(running, attempts = claimed)` and upserts four `evaluations` rows. Errors: retryable or malformed → pending with backoff (30 s, 60 s, …, max 10 min) until the cap, then `failed` with four failed rows (score NULL; analytics ignore them). Non-retryable → failed at once. Celery: acks late, reject on worker loss, prefetch 1, per-worker rate limit `EVALUATION_RATE_LIMIT`; the DB attempt cap, not Celery, bounds retries.
 - **Endpoints:** `POST /api/v1/spans/{id}/evaluate` (JWT, owner-scoped, 202). Returns the existing run unchanged if it is pending, running or completed. A **failed** run is reset with a fresh attempt budget; this explicit user action is the only way to judge a span again. `GET /api/v1/spans/{id}/evaluations` returns runs and scores. Scores also appear in trace detail and `/analytics/quality` (Phase 6 code, unchanged).
-- **Config** (`.env.example`): `EVALUATION_ENABLED`, `EVALUATOR_PROVIDER`, `EVALUATOR_MODEL`, `EVALUATOR_API_KEY`, `EVALUATOR_TIMEOUT_SECONDS`, `EVALUATION_SAMPLE_RATE`, `EVALUATION_MAX_ATTEMPTS`, `EVALUATION_MAX_CHARS`, `EVALUATION_RATE_LIMIT`, `CELERY_BROKER_URL`. All are validated.
+- **Config** (`.env.example`): `EVALUATION_ENABLED`, `EVALUATOR_PROVIDER`, `EVALUATOR_MODEL`, `EVALUATOR_API_KEY`, `EVALUATOR_TIMEOUT_SECONDS`, `EVALUATION_SAMPLE_RATE`, `EVALUATION_MAX_ATTEMPTS`, `EVALUATION_MAX_CHARS`, `EVALUATION_RATE_LIMIT`, `CELERY_BROKER_URL`, optional `CELERY_RESULT_BACKEND` (unused; results are ignored). The evaluation values are validated at startup.
 - **Docker Compose:** `worker` and `beat` services, with the evaluation variables passed through (default off).
 
 ### Duplicate and paid-call guarantees
@@ -230,9 +230,42 @@ A worker that crashes *after* a successful call but *before* writing the result 
 - Runs created before a prompt-version bump fail with "evaluator version changed" instead of being re-scored.
 - The rate limit is per worker process, not global.
 
+## Phase 8 — Frontend foundation (completed 2026-12-07)
+
+### Stack (`frontend/`)
+React 18.3, TypeScript 5.7 (strict, `noUncheckedIndexedAccess`), Vite 6, Tailwind 3.4, React Router 7, TanStack Query 5, Recharts 2, ESLint 9 (`typescript-eslint` strict type-checked), Prettier 3, Vitest 5 + React Testing Library + jsdom.
+- **Version changes from the plan:** React Router **7** (the `react-router` package; v6 has open-redirect and ReDoS advisories) and Vitest **5** (v3 pulls in a vulnerable `tinypool`/`@vitest/mocker`). `npm audit`: 0 vulnerabilities.
+
+### What was built
+- **API client** (`src/api/client.ts`): the only place that calls `fetch`. Base URL from `VITE_API_BASE_URL` (trailing `/` or `/api/v1` stripped; empty = same origin), `/api/v1` prefix, query serialisation (arrays repeat, null/undefined skipped), JSON bodies, bearer token, 30 s timeout combined with TanStack Query's abort signal, `credentials: "omit"`.
+- **Error handling** (`src/api/errors.ts`): every failure is an `ApiError` (`status`, `code`, `message`, `details`, `requestId` from `X-Request-ID`). It covers the backend envelope, non-JSON proxy pages, network errors, timeouts and cancellations. Helpers: `getFieldErrors` (422 details → form fields), `getErrorMessage` (hides 5xx internals), `isRetryable`. Queries retry only network/5xx/429 errors, at most twice.
+- **Typed endpoints:** `api/auth.ts` (login, register, me), `api/projects.ts` (list, get); types in `src/types/` mirror the backend schemas and enums.
+- **Auth** (`src/auth/`): `AuthProvider` holds the token and the current user (`GET /auth/me`). Register signs in automatically. A 401 on any authenticated call clears the token and the query cache. A 401 from login does not. The session also ends client-side when the token expires. Other `/auth/me` failures (network, 5xx) keep the session and show a retry. `RequireAuth` / `RedirectIfAuthenticated` guards; the post-login redirect only accepts in-app paths (`lib/redirect.ts` rejects `//host`, `/\host`, control characters and absolute URLs).
+- **Token storage** (`lib/tokenStorage.ts`): localStorage with expiry (30 s early), malformed values ignored, cross-tab sync through the `storage` event.
+- **App shell** (`components/layout/`): sidebar (Overview, Traces, Tools & APIs, Models & Cost, Errors, Quality, Settings), responsive mobile menu, project switcher (`?project=`, then the last used project, then the first one), time-range picker (`?range=1h|24h|7d|30d|90d` → ISO `from`/`to` rounded to the minute for stable query keys), user menu with sign out. Navigation keeps `project` and `range`.
+- **Shared components** (`components/ui/`): Button, FormField, Card, KpiCard (null → "—"), DataTable + offset Pagination, StatusBadge (trace/span/evaluation/cost statuses), ChartCard + TimeSeriesChart (nulls drawn as gaps), LoadingState, EmptyState ("No data yet"), ErrorState (with request ID and retry), QueryBoundary.
+- **Formatters** (`lib/format.ts`): numbers, decimal-string USD, durations in ms, percentages, dates. Unknown values always render as "—"/"unknown", never 0.
+- **Pages:** login, register, 404, and a placeholder for each nav section that shows **no metrics** (only the selected project, or "No projects yet").
+- **Config:** `frontend/.env.example` (`VITE_API_BASE_URL`); `frontend/Dockerfile` (node 22 build → nginx 1.27) with `nginx.conf` (SPA fallback, `no-cache` on `index.html`, immutable `/assets/`, `nosniff`, `X-Frame-Options: DENY`, referrer policy).
+- No backend changes were needed (CORS already allows `http://localhost:5173`).
+
+### Test results
+- **Vitest: 79 passed** (9 files): API client (URL building, auth header, envelope/non-JSON/network/timeout/abort, 401 handling with and without auth), error helpers and retry policy, token storage, safe redirect (11 hostile inputs), time range, formatters, full auth flows through the real route tree (guard redirect, stored token, invalid token, `/auth/me` 503 with retry, sign out, login with return-to, off-site redirect ignored, wrong password, API unreachable, register validation, register → auto-login, 409 duplicate, 422 mapping), layout (project selection and URL sync, time range, navigation keeps params, no-projects empty state, projects error, 404), UI components.
+- Mutation spot-checks: removing the redirect sanitising or the 401 token clearing makes tests fail.
+- `npm run typecheck`, `npm run lint` (0 warnings), `npm run format:check` and `npm run build` (≈97 kB gzip JS) are clean.
+- **Manual smoke against the real backend** (uvicorn + PostgreSQL in a throwaway database, since dropped): register → auto-login → shell, projects created via the API appear in the switcher, the session survives a reload, sign out, and a wrong password shows "Incorrect email or password.".
+- `docker build frontend` succeeds; the container serves `/traces` (SPA fallback) with the expected headers.
+
+### Not done / limits
+- No dashboard pages (Phase 9). The placeholder pages show no data, and Recharts is not yet in the production bundle (tree-shaken until a page uses it).
+- The token lives in localStorage, so an XSS bug could read it. Refresh tokens / httpOnly cookies are planned for Phase 10.
+- Project creation and management UI belong to the Settings page (Phase 9). Until then projects are created through the API.
+- The project switcher loads the first 100 projects (backend max page size).
+- The frontend is not yet in `docker-compose.yml` (Phase 11). `VITE_API_BASE_URL` is a build-time value.
+
 ## Next up
 
-**Phase 8 — Frontend foundation.** Waiting for instruction to begin.
+**Phase 9 — Dashboard pages.** Waiting for instruction to begin.
 
 ## Open decisions
 

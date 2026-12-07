@@ -1,0 +1,18 @@
+import type { Page } from "@/types/api";
+import type { Project } from "@/types/project";
+
+import { apiRequest } from "./client";
+
+/** Backend enforces limit ≤ 100. */
+export const MAX_PAGE_LIMIT = 100;
+
+export const projectsApi = {
+  list: (params: { limit?: number; offset?: number } = {}, signal?: AbortSignal) =>
+    apiRequest<Page<Project>>("/projects", {
+      query: { limit: params.limit ?? MAX_PAGE_LIMIT, offset: params.offset ?? 0 },
+      signal,
+    }),
+
+  get: (id: string, signal?: AbortSignal) =>
+    apiRequest<Project>(`/projects/${encodeURIComponent(id)}`, { signal }),
+};
