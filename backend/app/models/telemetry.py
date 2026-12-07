@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base, UUIDPrimaryKeyMixin, enum_column
+from app.models.enums import (
+    EvaluationDimension,
+    EvaluationStatus,
+    EventLevel,
+    SpanKind,
+    SpanStatus,
+    TraceStatus,
+)
+
+COST = Numeric(18, 8)
+
+
+class Trace(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "traces"
+    __table_args__ = (
+        UniqueConstraint("project_id", "external_trace_id", name="uq_traces_project_external"),
+        Index("ix_traces_project_started", "project_id", "started_at"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agents.id", ondelete="SET NULL"), index=True
+    )
+    external_trace_id: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(200))
+    status: Mapped[TraceStatus] = mapped_column(enum_column(TraceStatus, "trace_status"))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[float | None] = mapped_column(Float)
+    total_input_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    total_output_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # NULL means unknown (no pricing available) -- never store a guessed zero.
+    total_cost_usd: Mapped[Decimal | None] = mapped_column(COST)
+    error_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    user_identifier: Mapped[str | None] = mapped_column(String(200))
+    session_identifier: Mapped[str | None] = mapped_column(String(200))
+    input: Mapped[str | None] = mapped_column(Text)
+    output: Mapped[str | None] = mapped_column(Text)
+    attributes: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Span(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "spans"
+    __table_args__ = (
+        UniqueConstraint("project_id", "external_span_id", name="uq_spans_project_external"),
+        Index("ix_spans_project_started", "project_id", "started_at"),
+        Index("ix_spans_trace", "trace_id"),
+        CheckConstraint("input_tokens >= 0 AND output_tokens >= 0", name="tokens_non_negative"),
+    )
+
+    trace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("traces.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    external_span_id: Mapped[str] = mapped_column(String(64))
+    parent_span_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("spans.id", ondelete="SET NULL")
+    )
+    external_parent_span_id: Mapped[str | None] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[SpanKind] = mapped_column(enum_column(SpanKind, "span_kind"))
+    status: Mapped[SpanStatus] = mapped_column(enum_column(SpanStatus, "span_status"))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[float | None] = mapped_column(Float)
+    provider: Mapped[str | None] = mapped_column(String(80))
+    model: Mapped[str | None] = mapped_column(String(160))
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    cost_usd: Mapped[Decimal | None] = mapped_column(COST)
+    input: Mapped[str | None] = mapped_column(Text)
+    output: Mapped[str | None] = mapped_column(Text)
+    attributes: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TelemetryEvent(UUIDPrimaryKeyMixin, Base):
+    """A point-in-time event (log line, tool notice, custom marker) within a trace/span."""
+
+    __tablename__ = "telemetry_events"
+    __table_args__ = (Index("ix_telemetry_events_project_ts", "project_id", "timestamp"),)
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    trace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("traces.id", ondelete="CASCADE"), index=True
+    )
+    span_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("spans.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    level: Mapped[EventLevel] = mapped_column(enum_column(EventLevel, "event_level"))
+    message: Mapped[str | None] = mapped_column(Text)
+    attributes: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Evaluation(UUIDPrimaryKeyMixin, Base):
+    """Quality score for one dimension. Only the four allowed dimensions exist."""
+
+    __tablename__ = "evaluations"
+    __table_args__ = (
+        UniqueConstraint(
+            "span_id", "dimension", "evaluator_version", name="uq_evaluations_span_dim_version"
+        ),
+        CheckConstraint("score IS NULL OR (score >= 0 AND score <= 1)", name="score_range"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    trace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("traces.id", ondelete="CASCADE"), index=True
+    )
+    span_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("spans.id", ondelete="CASCADE"))
+    dimension: Mapped[EvaluationDimension] = mapped_column(
+        enum_column(EvaluationDimension, "evaluation_dimension")
+    )
+    # Normalised to 0..1; NULL until the evaluation completes.
+    score: Mapped[float | None] = mapped_column(Float)
+    rationale: Mapped[str | None] = mapped_column(Text)
+    evaluator: Mapped[str] = mapped_column(String(120))
+    evaluator_version: Mapped[str] = mapped_column(String(40))
+    status: Mapped[EvaluationStatus] = mapped_column(
+        enum_column(EvaluationStatus, "evaluation_status")
+    )
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ErrorRecord(UUIDPrimaryKeyMixin, Base):
+    """A recorded error occurrence, for the error log and grouping by fingerprint."""
+
+    __tablename__ = "errors"
+    __table_args__ = (Index("ix_errors_project_occurred", "project_id", "occurred_at"),)
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    trace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("traces.id", ondelete="CASCADE"), index=True
+    )
+    span_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("spans.id", ondelete="CASCADE"), index=True
+    )
+    error_type: Mapped[str] = mapped_column(String(200))
+    message: Mapped[str | None] = mapped_column(Text)
+    stack_trace: Mapped[str | None] = mapped_column(Text)
+    fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ModelPricing(UUIDPrimaryKeyMixin, Base):
+    """USD price per 1M tokens, versioned by effective date (global, not per project)."""
+
+    __tablename__ = "model_pricing"
+    __table_args__ = (
+        UniqueConstraint("provider", "model", "effective_from", name="uq_model_pricing_version"),
+        CheckConstraint(
+            "input_price_per_mtok >= 0 AND output_price_per_mtok >= 0", name="price_non_negative"
+        ),
+    )
+
+    provider: Mapped[str] = mapped_column(String(80))
+    model: Mapped[str] = mapped_column(String(160), index=True)
+    input_price_per_mtok: Mapped[Decimal] = mapped_column(COST)
+    output_price_per_mtok: Mapped[Decimal] = mapped_column(COST)
+    currency: Mapped[str] = mapped_column(String(3), default="USD", server_default="USD")
+    effective_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    effective_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    source_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

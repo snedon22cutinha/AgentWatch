@@ -1,0 +1,168 @@
+# AgentWatch — Implementation Plan
+
+Each phase ends with working code, passing tests, and an updated `PROJECT_STATUS.md`.
+A phase is not "done" until its acceptance criteria are met.
+
+---
+
+## Phase 1 — Backend foundation
+
+**Goal:** a running FastAPI service connected to PostgreSQL, with migrations and tests wired up.
+
+Tasks
+- `backend/pyproject.toml`: fastapi, uvicorn, sqlalchemy[asyncio], asyncpg, psycopg, alembic, pydantic, pydantic-settings, celery, redis, httpx; dev: pytest, pytest-asyncio, ruff, mypy.
+- `app/core/config.py`: `Settings` (pydantic-settings) reading all variables from `.env.example`; fail fast on missing required values in production.
+- `app/core/logging.py`: structured logging, request-ID middleware.
+- `app/core/errors.py`: domain exception hierarchy + FastAPI exception handlers with a consistent error body.
+- `app/db/`: async engine, `async_sessionmaker`, declarative `Base` with naming conventions, `get_db` dependency.
+- Alembic configured for async engine and autogenerate from `Base.metadata`.
+- `GET /api/v1/health` (liveness) and `GET /api/v1/health/ready` (checks DB + Redis).
+- `backend/Dockerfile`; `docker-compose.yml` with `postgres`, `redis`, `api` services and healthchecks.
+- Test harness: Postgres test database fixture, per-test transaction rollback, async client fixture.
+
+Acceptance
+- `docker compose up postgres redis api` → `/api/v1/health/ready` returns 200.
+- `alembic upgrade head` runs on an empty DB. `pytest` and `ruff` pass.
+
+---
+
+## Phase 2 — Data model & ingestion API
+
+**Goal:** telemetry can be sent to the backend and is persisted correctly.
+
+Tables (Alembic revision)
+- `projects` (id UUID, name, slug unique, description, is_demo, created_at)
+- `api_keys` (id, project_id FK, name, key_prefix, key_hash, created_at, last_used_at, revoked_at)
+- `traces` (id, project_id, external_trace_id unique per project, name, status, started_at, ended_at, duration_ms, total_input_tokens, total_output_tokens, total_cost_usd nullable, user_id/session_id optional, tags JSONB, metadata JSONB, input/output text (truncated), error_count)
+- `spans` (id, trace_id FK, project_id, external_span_id, parent_span_id, name, kind enum, status enum, started_at, ended_at, duration_ms, model, provider, input_tokens, output_tokens, cost_usd nullable, input/output (truncated), attributes JSONB, error_type, error_message, error_stack)
+- Indexes: (project_id, started_at DESC) on traces/spans, (trace_id), (project_id, status), (project_id, model).
+
+Endpoints
+- `POST /api/v1/projects`, `GET /api/v1/projects`, `GET /api/v1/projects/{id}`.
+- `POST /api/v1/projects/{id}/api-keys` (returns the raw key once), `GET` (list, prefix only), `DELETE` (revoke).
+- `POST /api/v1/ingest/batch` — auth via `X-AgentWatch-Key`; body: list of spans (max N per batch, max payload size). Idempotent on `(project_id, external_span_id)`. Trace rows created/updated from their spans; trace aggregates (duration, tokens, status, error_count) recomputed in the same transaction.
+
+Validation & errors
+- Reject end < start, unknown kind/status, oversized fields (truncate large inputs/outputs with a `truncated` flag), batch too large (413), bad key (401), revoked key (401).
+- Partial acceptance: invalid spans reported per-index; valid ones persisted.
+
+Tests
+- API key hashing/verification; ingestion happy path; idempotent re-send; parent/child linking; trace aggregate recomputation; each validation failure; auth failures.
+
+---
+
+## Phase 3 — Python SDK core
+
+**Goal:** a developer can `pip install -e sdk` and send real traces.
+
+Package `sdk/agentwatch/`
+- `config.py` — `init(api_key, endpoint, project, environment, sample_rate, enabled, flush_interval, max_batch_size, max_queue_size)`; env-var fallbacks (`AGENTWATCH_API_KEY`, `AGENTWATCH_ENDPOINT`).
+- `context.py` — current trace/span via `contextvars`.
+- `span.py` — `Span` object: timing (`time.perf_counter` + wall clock), status, attributes, `record_usage(model, input_tokens, output_tokens)`, `record_error(exc)`, input/output capture with size limits.
+- `decorators.py` — `@trace(...)` and `@span(kind=...)` for sync **and** async functions; exceptions recorded and re-raised unchanged.
+- `context managers` — `with agentwatch.start_span("name", kind="tool") as s:`.
+- `exporters/http.py` — bounded in-memory queue, background daemon thread flushing batches, retry with backoff on 5xx/network errors, drop + warn when queue is full, `flush()` and `atexit` shutdown.
+- `exporters/console.py` — debug exporter.
+- `integrations/` (optional extras): thin wrappers for Anthropic and OpenAI clients that auto-create LLM spans with model and token usage.
+- `pyproject.toml` with extras `[anthropic]`, `[openai]`, `[dev]`.
+
+Tests
+- Nested spans get correct parent IDs (sync, async, threads).
+- Exceptions in user code are re-raised and recorded; exporter failures never raise.
+- Batching/flush behaviour with a fake transport. Sampling.
+- An integration test that runs the SDK against the real backend (Docker).
+
+Examples: `sdk/examples/simple_agent.py` (no external LLM needed; uses a stub LLM clearly marked as such) and `sdk/examples/anthropic_agent.py`.
+
+---
+
+## Phase 4 — Token & cost tracking
+
+**Goal:** accurate, auditable cost estimates.
+
+- `model_pricing` table: provider, model (+ optional pattern for versioned names), input_price_per_mtok, output_price_per_mtok, currency, effective_from, effective_to, source_note.
+- Seed migration / command with an initial pricing list; documented as needing periodic review. Admin endpoints to list/add/update prices.
+- `services/cost.py`: resolve price by model + span timestamp; cost = tokens × price / 1e6; `NULL` when no price matches.
+- Ingestion uses it; a `recalculate-costs` maintenance command re-prices historic spans when a price entry is added.
+- Tests: exact arithmetic with `Decimal`, effective-date selection, unknown model → NULL, trace total ignores NULLs but flags "partial cost".
+
+---
+
+## Phase 5 — Query APIs
+
+- `GET /api/v1/projects/{id}/traces` — filters: time range, status, name, model, min/max latency, has_error, tag; sort; cursor pagination.
+- `GET /api/v1/traces/{id}` — trace with full span tree and evaluations.
+- `GET /api/v1/projects/{id}/spans` — filter by kind (tool/api/llm), name, status.
+- `GET /api/v1/projects/{id}/errors` — error spans grouped by `(error_type, normalized message)` with count, first/last seen, sample trace IDs.
+- Tests for each filter, pagination stability, and tree construction.
+
+---
+
+## Phase 6 — Analytics APIs
+
+All values computed with SQL aggregates over stored data; no cached fake numbers.
+
+- `GET /api/v1/projects/{id}/analytics/summary?from&to` — trace count, success rate, error count, avg/p50/p95/p99 latency, total tokens, total cost (+ unknown-cost span count), avg quality per dimension.
+- `.../analytics/timeseries?metric=&interval=` — buckets via `date_trunc`; metrics: traces, errors, success_rate, latency_p95, tokens, cost.
+- `.../analytics/breakdown?by=model|span_name|tool|status` — counts, latency, tokens, cost per group.
+- `.../analytics/quality` — average score per dimension over time and per model.
+- Tests seed known spans and assert exact aggregates (including percentiles and empty-range behaviour).
+- Performance: verify with EXPLAIN on a few hundred thousand rows; add indexes or (later) a Celery-maintained hourly rollup table if needed.
+
+---
+
+## Phase 7 — Background worker & quality evaluation
+
+**Allowed dimensions only:** `relevance`, `clarity`, `completeness`, `instruction_following`.
+No hallucination/groundedness/faithfulness/factual-verification/unsupported-claim logic of any kind.
+
+- `evaluations` table: id, project_id, trace_id, span_id, dimension (enum of the 4), score (0–1, or 1–5 normalized), rationale, evaluator, evaluator_version, status (pending/completed/failed), error, created_at. Unique (span_id, dimension, evaluator_version).
+- `evaluation/base.py`: `Evaluator` protocol → returns scores for the 4 dimensions.
+- `evaluation/llm_judge.py`: provider-agnostic LLM-as-judge; prompt includes the user instruction/input and the response; asks for strict JSON with the four scores + short rationales; output validated by Pydantic; retries on malformed output.
+- `workers/celery_app.py` + `workers/tasks.py`: `evaluate_span(span_id)` with retries and rate limiting; sampling via `EVALUATION_SAMPLE_RATE`; skipped cleanly when evaluator is disabled (no fake scores).
+- Endpoints: `POST /api/v1/spans/{id}/evaluate` (manual trigger), evaluations included in trace detail; optional SDK-submitted user feedback stored separately.
+- Docker Compose: `worker` service.
+- Tests: judge-output parsing/validation with a fake provider, dimension enum enforcement, task idempotency, disabled-evaluator path.
+
+---
+
+## Phase 8 — Frontend foundation
+
+- Vite + React + TypeScript (strict), Tailwind, React Router, TanStack Query, Recharts, ESLint/Prettier, Vitest.
+- `src/api/client.ts` (base URL from `VITE_API_BASE_URL`, error normalization), typed endpoint modules.
+- App shell: sidebar navigation, project switcher, global time-range picker (in URL query params).
+- Shared components: KPI card, chart wrappers, data table with pagination, status badge, loading/empty/error states.
+- `frontend/Dockerfile` (multi-stage build served by nginx).
+
+---
+
+## Phase 9 — Dashboard pages
+
+- **Overview:** KPIs (traces, success rate, p95 latency, tokens, cost, avg quality) + time-series charts.
+- **Traces:** filterable list; **Trace detail:** span tree / waterfall timeline, per-span inputs/outputs, tokens, cost, errors, quality scores.
+- **Tools & APIs:** per-tool call counts, latency, failure rate.
+- **Models & Cost:** cost and tokens by model over time; unknown-price models flagged.
+- **Errors:** grouped errors with drill-down to traces.
+- **Quality:** the four dimensions over time and by model; low-score list.
+- **Settings:** projects, API keys (create/revoke, show once), model pricing.
+- Component tests for logic-heavy pieces (span tree, filters, formatters).
+
+---
+
+## Phase 10 — Auth & hardening
+
+- Dashboard users (email + password, argon2 hash), JWT access/refresh, project membership; all non-ingest endpoints require auth.
+- Rate limiting on ingestion (Redis), request-size limits, CORS lock-down.
+- Data retention: configurable per project; Celery beat job deletes old spans/traces.
+- Optional PII redaction hooks in the SDK.
+- Security review of the full codebase.
+
+---
+
+## Phase 11 — Deployment polish
+
+- Complete `docker-compose.yml`: postgres, redis, api (runs migrations on start), worker, beat, frontend; healthchecks, volumes, `.env` usage.
+- `scripts/seed_demo_data.py` — **demo-only**, explicit opt-in, generates data by actually running the SDK against the API (so analytics are still computed from ingested data), records tagged `[DEMO]`.
+- CI (GitHub Actions): lint, type check, backend + SDK + frontend tests, Docker build.
+- End-to-end test: compose up → SDK sends traces → API returns them → analytics reflect them.
+- Final README: setup, SDK guide, API reference link (FastAPI OpenAPI docs), architecture diagram.
