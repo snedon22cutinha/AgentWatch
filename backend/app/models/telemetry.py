@@ -26,6 +26,7 @@ from app.db.base import Base, UUIDPrimaryKeyMixin, enum_column
 from app.models.enums import (
     CostStatus,
     EvaluationDimension,
+    EvaluationRunStatus,
     EvaluationStatus,
     EventLevel,
     SpanKind,
@@ -189,6 +190,49 @@ class Evaluation(UUIDPrimaryKeyMixin, Base):
     )
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EvaluationRun(UUIDPrimaryKeyMixin, Base):
+    """One LLM-judge run for one span: a durable outbox row plus the paid-call ledger.
+
+    * Created in the ingestion transaction (``ON CONFLICT DO NOTHING``), so a re-sent batch never
+      creates a second run and nothing is lost when Redis/the worker is down: a periodic sweeper
+      re-enqueues pending runs.
+    * ``attempts`` is incremented in a committed claim **before** every judge call, so the number
+      of paid calls per run can never exceed ``max_attempts``, whatever Celery redelivers.
+    * A worker finalises only if the run is still ``running`` with the attempt it claimed
+      (fencing), so a stale worker cannot write a duplicate result.
+    """
+
+    __tablename__ = "evaluation_runs"
+    __table_args__ = (
+        UniqueConstraint("span_id", "evaluator_version", name="uq_evaluation_runs_span_version"),
+        Index("ix_evaluation_runs_status_updated", "status", "updated_at"),
+        CheckConstraint(
+            "attempts >= 0 AND max_attempts >= 1 AND attempts <= max_attempts",
+            name="attempts_range",
+        ),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    trace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("traces.id", ondelete="CASCADE"))
+    span_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("spans.id", ondelete="CASCADE"))
+    evaluator: Mapped[str] = mapped_column(String(120))
+    evaluator_version: Mapped[str] = mapped_column(String(40))
+    status: Mapped[EvaluationRunStatus] = mapped_column(
+        enum_column(EvaluationRunStatus, "evaluation_run_status")
+    )
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    max_attempts: Mapped[int] = mapped_column(Integer)
+    # running: lease expiry (another worker may reclaim after it); pending: earliest next try.
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    trigger: Mapped[str] = mapped_column(String(20))  # auto | manual
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ErrorRecord(UUIDPrimaryKeyMixin, Base):

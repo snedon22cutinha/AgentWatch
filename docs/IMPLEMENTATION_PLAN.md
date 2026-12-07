@@ -119,18 +119,19 @@ All values are SQL aggregates over stored data (no caches, nothing hardcoded); `
 
 ---
 
-## Phase 7 — Background worker & quality evaluation
+## Phase 7 — Background worker & quality evaluation  ✅
 
 **Allowed dimensions only:** `relevance`, `clarity`, `completeness`, `instruction_following`.
 No hallucination/groundedness/faithfulness/factual-verification/unsupported-claim logic of any kind.
 
-- `evaluations` table: id, project_id, trace_id, span_id, dimension (enum of the 4), score (0–1, or 1–5 normalized), rationale, evaluator, evaluator_version, status (pending/completed/failed), error, created_at. Unique (span_id, dimension, evaluator_version).
-- `evaluation/base.py`: `Evaluator` protocol → returns scores for the 4 dimensions.
-- `evaluation/llm_judge.py`: provider-agnostic LLM-as-judge; prompt includes the user instruction/input and the response; asks for strict JSON with the four scores + short rationales; output validated by Pydantic; retries on malformed output.
-- `workers/celery_app.py` + `workers/tasks.py`: `evaluate_span(span_id)` with retries and rate limiting; sampling via `EVALUATION_SAMPLE_RATE`; skipped cleanly when evaluator is disabled (no fake scores).
-- Endpoints: `POST /api/v1/spans/{id}/evaluate` (manual trigger), evaluations included in trace detail; optional SDK-submitted user feedback stored separately.
-- Docker Compose: `worker` service.
-- Tests: judge-output parsing/validation with a fake provider, dimension enum enforcement, task idempotency, disabled-evaluator path.
+- **Off by default** (`EVALUATION_ENABLED=false`): no runs, no messages, no scores. Enabling requires `EVALUATOR_MODEL` and `EVALUATOR_API_KEY` (startup fails otherwise).
+- `evaluation/base.py`: `JudgeProvider` and `Evaluator` protocols; `evaluation/gemini.py`: Gemini `generateContent` provider (httpx, key in header, JSON-constrained output); `evaluation/llm_judge.py`: provider-agnostic judge (fenced, JSON-encoded untrusted text, strict Pydantic parsing, 1–5 → 0–1); `evaluation/factory.py` builds it from settings.
+- `evaluation_runs` table (migration `0004`): durable outbox + paid-call ledger, unique per (span, evaluator_version); `attempts ≤ max_attempts` enforced by a CHECK.
+- Ingestion creates pending runs for eligible LLM spans in its own transaction (deterministic sampling via `EVALUATION_SAMPLE_RATE`) and enqueues them best-effort after the response; a beat sweeper re-sends undelivered or abandoned runs.
+- `workers/celery_app.py` + `workers/tasks.py`: `agentwatch.evaluate_run` (rate limited, acks late, retries with backoff bounded by the DB attempt cap) and `agentwatch.dispatch_pending_evaluations` (beat, every 60 s). Logic in `services/evaluation_runner.py`.
+- Endpoints: `POST /api/v1/spans/{id}/evaluate` (manual trigger; 409 when disabled), `GET /api/v1/spans/{id}/evaluations`; scores appear in trace detail and `/analytics/quality`.
+- Docker Compose: `worker` and `beat` services.
+- User feedback (optional) intentionally skipped.
 
 ---
 

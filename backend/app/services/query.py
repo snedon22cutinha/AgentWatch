@@ -329,7 +329,7 @@ def _error_info(rec: ErrorRecord | None) -> ErrorInfo | None:
     )
 
 
-def _evaluation(e: Evaluation) -> EvaluationOut:
+def evaluation_out(e: Evaluation) -> EvaluationOut:
     return EvaluationOut(
         id=e.id,
         span_id=e.span_id,
@@ -418,7 +418,7 @@ async def get_trace_detail(
     span_evals: dict[uuid.UUID, list[EvaluationOut]] = defaultdict(list)
     for e in evals:
         if e.span_id is not None:
-            span_evals[e.span_id].append(_evaluation(e))
+            span_evals[e.span_id].append(evaluation_out(e))
 
     spans = [
         SpanDetail(
@@ -463,7 +463,7 @@ async def get_trace_detail(
         error=_error_info(trace_error),
         spans=spans,
         spans_truncated=truncated,
-        evaluations=[_evaluation(e) for e in evals if e.span_id is None],
+        evaluations=[evaluation_out(e) for e in evals if e.span_id is None],
     )
 
 

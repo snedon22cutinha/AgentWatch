@@ -3,13 +3,14 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, status
 
-from app.api.deps import DbSession
+from app.api.deps import AppSettings, DbSession
 from app.core.errors import AuthenticationError, BadRequestError, PayloadTooLargeError
 from app.models import ApiKey
 from app.schemas.ingest import IngestResult
 from app.services.api_keys import authenticate_api_key
+from app.services.evaluation_dispatch import enqueue_runs_async
 from app.services.ingest import MAX_ITEMS, ingest_batch
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
@@ -56,7 +57,11 @@ async def _read_json(request: Request) -> dict[str, Any]:
     summary="Ingest a batch of traces and spans from the SDK",
 )
 async def ingest(
-    request: Request, session: DbSession, key: Annotated[ApiKey, Depends(get_api_key)]
+    request: Request,
+    session: DbSession,
+    settings: AppSettings,
+    background: BackgroundTasks,
+    key: Annotated[ApiKey, Depends(get_api_key)],
 ) -> IngestResult:
     body = await _read_json(request)
     traces, spans = body.get("traces", []), body.get("spans", [])
@@ -64,4 +69,8 @@ async def ingest(
         raise BadRequestError("`traces` and `spans` must be arrays")
     if len(traces) + len(spans) > MAX_ITEMS:
         raise PayloadTooLargeError(f"A batch may hold at most {MAX_ITEMS} items")
-    return await ingest_batch(session, key.project_id, traces, spans)
+    result, run_ids = await ingest_batch(session, key.project_id, traces, spans, settings)
+    if run_ids:
+        # after the response is sent; failures are logged and left to the sweeper
+        background.add_task(enqueue_runs_async, run_ids)
+    return result

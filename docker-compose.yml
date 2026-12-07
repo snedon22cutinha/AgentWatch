@@ -33,12 +33,53 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      <<: &evaluation-env
+        EVALUATION_ENABLED: ${EVALUATION_ENABLED:-false}
+        EVALUATOR_PROVIDER: ${EVALUATOR_PROVIDER:-gemini}
+        EVALUATOR_MODEL: ${EVALUATOR_MODEL:-}
+        EVALUATOR_API_KEY: ${EVALUATOR_API_KEY:-}
+        EVALUATION_SAMPLE_RATE: ${EVALUATION_SAMPLE_RATE:-1.0}
+        EVALUATION_MAX_ATTEMPTS: ${EVALUATION_MAX_ATTEMPTS:-3}
     ports:
       - "8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Background worker: runs quality evaluations (no-op while EVALUATION_ENABLED=false).
+  worker:
+    build: ./backend
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "-Q", "evaluations", "-l", "info"]
+    environment: &worker-env
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      POSTGRES_USER: ${POSTGRES_USER:-agentwatch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-agentwatch}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      <<: *evaluation-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started  # the api container applies migrations
+
+  # Exactly one beat: re-dispatches evaluation runs that were never delivered.
+  beat:
+    build: ./backend
+    command: ["celery", "-A", "app.workers.celery_app", "beat", "-l", "info",
+              "--schedule", "/tmp/celerybeat-schedule"]
+    environment: *worker-env
+    depends_on:
       redis:
         condition: service_healthy
 

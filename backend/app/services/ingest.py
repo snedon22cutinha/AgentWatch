@@ -13,6 +13,9 @@ Contract: ``docs/SDK_WIRE_FORMAT.md``. Properties this module guarantees:
   ``services.cost.price_span`` (NULL when unknown); trace duration is what the SDK measured, never
   a sum of spans.
 * One transaction per batch.
+* **Evaluation outbox** -- when quality evaluation is enabled, pending ``evaluation_runs`` rows for
+  eligible LLM spans are created in the same transaction (idempotent). Ingestion never talks to
+  Redis/Celery itself; the caller enqueues the returned run ids best-effort after commit.
 """
 
 from __future__ import annotations
@@ -29,9 +32,11 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.models import Agent, ErrorRecord, Span, Trace, TraceStatus
 from app.schemas.ingest import IngestResult, Rejection, SpanIn, TraceIn
 from app.services.cost import price_span, recompute_trace_totals
+from app.services.evaluation import create_auto_runs
 
 MAX_ITEMS = 1000
 AGENT_NAME_MAX = 120
@@ -318,7 +323,10 @@ async def ingest_batch(
     project_id: uuid.UUID,
     traces_raw: Sequence[Any],
     spans_raw: Sequence[Any],
-) -> IngestResult:
+    settings: Settings | None = None,
+) -> tuple[IngestResult, list[uuid.UUID]]:
+    """Store the batch. Returns the result and the ids of newly created evaluation runs."""
+    run_ids: list[uuid.UUID] = []
     traces, rej_t = _validate(traces_raw, TraceIn, "trace")
     spans, rej_s = _validate(spans_raw, SpanIn, "span")
     rejected = rej_t + rej_s
@@ -341,6 +349,10 @@ async def ingest_batch(
             for span in stored:
                 await price_span(session, span)
             await session.flush()
+            if settings is not None:
+                run_ids = await create_auto_runs(
+                    session, settings, project_id, [s.span_id for s in spans]
+                )
 
         await _replace_errors(session, project_id, traces, spans, trace_ids)
         touched = set(trace_ids.values())
@@ -356,9 +368,10 @@ async def ingest_batch(
             )
         )
     await session.commit()
-    return IngestResult(
+    result = IngestResult(
         accepted_traces=len(traces),
         accepted_spans=len(spans),
         rejected_count=len(rejected),
         rejected=rejected[:100],  # the count is exact; the detail list is capped
     )
+    return result, run_ids

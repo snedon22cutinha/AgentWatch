@@ -6,6 +6,7 @@ from app.api.v1.routes import (
     api_keys,
     auth,
     errors,
+    evaluations,
     health,
     ingest,
     metrics,
@@ -26,3 +27,4 @@ api_router.include_router(ingest.router)
 api_router.include_router(traces.router)
 api_router.include_router(errors.router)
 api_router.include_router(analytics.router)
+api_router.include_router(evaluations.router)

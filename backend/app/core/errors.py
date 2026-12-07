@@ -60,6 +60,11 @@ class BadRequestError(AppError):
     code = "bad_request"
 
 
+class EvaluationDisabledError(AppError):
+    status_code = 409
+    code = "evaluation_disabled"
+
+
 def error_body(code: str, message: str, details: Any = None) -> dict[str, Any]:
     return {"error": {"code": code, "message": message, "details": details}}
 

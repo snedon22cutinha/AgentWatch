@@ -51,3 +51,12 @@ class CostStatus(StrEnum):
     ESTIMATED = "estimated"  # computed from reported tokens and a price-table entry
     NO_USAGE = "no_usage"  # the provider reported no (or incomplete) token usage
     NO_PRICING = "no_pricing"  # usage is known but no price is configured for provider+model
+
+
+class EvaluationRunStatus(StrEnum):
+    """Lifecycle of one judge run for one span (see ``models.telemetry.EvaluationRun``)."""
+
+    PENDING = "pending"  # queued; no judge call in flight
+    RUNNING = "running"  # claimed by a worker (lease held), a judge call may be in flight
+    COMPLETED = "completed"  # scores stored; never called again
+    FAILED = "failed"  # gave up (attempt cap reached or non-retryable error)

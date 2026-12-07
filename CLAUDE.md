@@ -128,6 +128,10 @@ cd backend && uvicorn app.main:app --reload
 cd backend && alembic upgrade head
 cd backend && pytest
 
+# Background worker (quality evaluation; does nothing unless EVALUATION_ENABLED=true)
+cd backend && celery -A app.workers.celery_app worker -Q evaluations -l info
+cd backend && celery -A app.workers.celery_app beat -l info   # exactly one instance
+
 # SDK
 cd sdk && pip install -e ".[dev]" && pytest
 

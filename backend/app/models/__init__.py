@@ -1,6 +1,7 @@
 from app.models.enums import (
     CostStatus,
     EvaluationDimension,
+    EvaluationRunStatus,
     EvaluationStatus,
     EventLevel,
     SpanKind,
@@ -11,6 +12,7 @@ from app.models.project import Agent, ApiKey, Project
 from app.models.telemetry import (
     ErrorRecord,
     Evaluation,
+    EvaluationRun,
     ModelPricing,
     Span,
     TelemetryEvent,
@@ -25,6 +27,8 @@ __all__ = [
     "ErrorRecord",
     "Evaluation",
     "EvaluationDimension",
+    "EvaluationRun",
+    "EvaluationRunStatus",
     "EvaluationStatus",
     "EventLevel",
     "ModelPricing",

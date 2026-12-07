@@ -1,6 +1,6 @@
 # AgentWatch — Project Status
 
-Last updated: 2026-12-07 (Phase 6 analytics APIs added)
+Last updated: 2026-12-07 (Phase 7 background worker and quality evaluation added)
 
 Legend: ✅ done · 🔄 in progress · ⏳ pending
 
@@ -13,8 +13,8 @@ Legend: ✅ done · 🔄 in progress · ⏳ pending
 | 4 | Token & cost tracking: provider usage extraction, latency, versioned pricing, cost estimates, metrics APIs | ✅ |
 | 5 | Query APIs (trace list/detail, filters, error log) | ✅ |
 | 6 | Analytics APIs (aggregations over real data) | ✅ |
-| 7 | Background worker & quality evaluation (4 dimensions) | ⏳ **next** |
-| 8 | Frontend foundation (Vite, Tailwind, routing, API client) | ⏳ |
+| 7 | Background worker & quality evaluation (4 dimensions) | ✅ |
+| 8 | Frontend foundation (Vite, Tailwind, routing, API client) | ⏳ **next** |
 | 9 | Dashboard pages | ⏳ |
 | 10 | Hardening (rate limiting, retention, refresh tokens, security review) | ⏳ |
 | 11 | Full Docker Compose (worker, frontend), CI, end-to-end test, final docs | ⏳ |
@@ -181,11 +181,59 @@ Reads exactly what Phase 2 ingestion stores and what Phase 4 computes (NULL = un
 - **Results:** backend **280 passed**, SDK **219 passed**; `ruff`, `mypy app` (56 files), SDK ruff and `alembic check` clean.
 - **Limits:** the time-series `cost` value is a float (USD), exact sums are in `summary`; quality rows come from the `evaluations` table, which stays empty until Phase 7 produces data; no result caching or rollup tables (add if p95 queries get slow on large projects).
 
+## Phase 7 — Background worker & quality evaluation (completed 2026-12-07)
+
+### Decisions
+- **Judge provider: Gemini**, behind a `JudgeProvider` interface so others can be added. Model and API key come from `EVALUATOR_MODEL` / `EVALUATOR_API_KEY`.
+- **Disabled by default** (`EVALUATION_ENABLED=false`), because it sends prompts and responses to an external service and costs money. While disabled no runs are created, nothing is enqueued, no scores exist, and the manual endpoint returns `409 evaluation_disabled`. Enabling without a model or key makes startup fail.
+- Exactly four dimensions: `relevance`, `clarity`, `completeness`, `instruction_following`. Nothing judges factual accuracy.
+- The optional user-feedback feature was skipped. Only span-level evaluation exists (no trace-level judging).
+
+### What was built
+- **Evaluation package** (`app/evaluation/`): `base.py` (protocols, `ProviderError(retryable)`, `InvalidJudgeOutput`), `llm_judge.py` (prompt, schema, strict parsing; `JUDGE_PROMPT_VERSION = "judge-v1"`), `gemini.py` (REST `generateContent` via httpx: key in the `x-goog-api-key` header, temperature 0, JSON mime type and response schema, `trust_env=False` because of the fork rule; 408/429/5xx/timeouts are retryable, other 4xx and blocked/empty answers are not), `factory.py`.
+- **Prompt-injection handling:** instructions go only in the system slot. Span text is JSON-encoded and wrapped in `<untrusted_data_{nonce}>` tags with a fresh 128-bit nonce, so it cannot close the fence or forge sections. The system prompt says the data is never instructions. Output must match a fixed schema: exactly the four keys, integer 1–5, a bounded rationale, no extra fields, otherwise it is rejected. Worst case, injected text can skew the scores of its own span; it cannot add fields or dimensions, touch other spans, or trigger actions.
+- **`evaluation_runs` table** (migration `0004`): one row per (span, evaluator_version). It is the durable outbox and the paid-call ledger (`status`, `attempts`, `max_attempts`, `locked_until`, `last_error`, `trigger`). A CHECK enforces `attempts ≤ max_attempts`.
+- **Ingestion** (`services/ingest.py` → `services/evaluation.create_auto_runs`): in the same transaction, creates pending runs for eligible spans (kind `llm`, status `ok`, non-empty input and output) using `ON CONFLICT DO NOTHING` and deterministic per-span sampling. Only new run ids are returned and enqueued, after the response is sent (FastAPI background task). Ingestion never waits on Redis.
+- **Dispatch** (`services/evaluation_dispatch.py`): publishing is best-effort. Failures are logged and open a 30 s circuit breaker. The beat task `agentwatch.dispatch_pending_evaluations` (every 60 s) re-sends pending runs that were never delivered, and runs whose worker died (lease expired).
+- **Worker** (`services/evaluation_runner.py`, `workers/tasks.py`, `workers/celery_app.py`): `agentwatch.evaluate_run` claims the run in one committed UPDATE (`attempts < max_attempts`, not leased, backoff elapsed → `running`, `attempts + 1`, lease), makes **one** judge call, then finalises fenced on `(running, attempts = claimed)` and upserts four `evaluations` rows. Errors: retryable or malformed → pending with backoff (30 s, 60 s, …, max 10 min) until the cap, then `failed` with four failed rows (score NULL; analytics ignore them). Non-retryable → failed at once. Celery: acks late, reject on worker loss, prefetch 1, per-worker rate limit `EVALUATION_RATE_LIMIT`; the DB attempt cap, not Celery, bounds retries.
+- **Endpoints:** `POST /api/v1/spans/{id}/evaluate` (JWT, owner-scoped, 202). Returns the existing run unchanged if it is pending, running or completed. A **failed** run is reset with a fresh attempt budget; this explicit user action is the only way to judge a span again. `GET /api/v1/spans/{id}/evaluations` returns runs and scores. Scores also appear in trace detail and `/analytics/quality` (Phase 6 code, unchanged).
+- **Config** (`.env.example`): `EVALUATION_ENABLED`, `EVALUATOR_PROVIDER`, `EVALUATOR_MODEL`, `EVALUATOR_API_KEY`, `EVALUATOR_TIMEOUT_SECONDS`, `EVALUATION_SAMPLE_RATE`, `EVALUATION_MAX_ATTEMPTS`, `EVALUATION_MAX_CHARS`, `EVALUATION_RATE_LIMIT`, `CELERY_BROKER_URL`. All are validated.
+- **Docker Compose:** `worker` and `beat` services, with the evaluation variables passed through (default off).
+
+### Duplicate and paid-call guarantees
+| Situation | Result |
+|---|---|
+| Batch re-sent (any number of times) | Same run row and no new message (`ON CONFLICT DO NOTHING`) |
+| Task redelivered after completion/failure | Claim fails → skipped, no call |
+| N concurrent deliveries of one run | One claim wins, one call (tested with 8 threads) |
+| Worker crashes mid-call | Lease expires → reclaimable, as a new counted attempt |
+| Stale worker finishes after a reclaim | Fenced write rejected; its result is dropped |
+| Any combination | Judge calls per run ≤ `EVALUATION_MAX_ATTEMPTS` (DB CHECK + claim condition) |
+
+A worker that crashes *after* a successful call but *before* writing the result can cost one extra call on the next attempt. That is the at-least-once limit, and the cap still bounds it.
+
+### Test results
+- Backend: **362 passed** (82 new), all against real PostgreSQL with a **fake provider**; no real LLM calls.
+  - `tests/unit/test_llm_judge.py`: dimensions, no factual-accuracy wording in prompt or schema, fencing and nonce, break-out attempts, truncation, normalisation, 15 malformed-output cases, an "obedient" judge adding a field is rejected.
+  - `tests/unit/test_gemini_provider.py`: request shape over `httpx.MockTransport`, the key only in a header and never in errors, retryable vs non-retryable classification.
+  - `tests/unit/test_evaluation_config.py`: off by default, fail-fast config, secret key masking, model-name validation.
+  - `tests/integration/test_evaluation.py`: disabled path (no runs, scores or messages; 409), eligibility, re-send idempotency, span-before-trace, broker down (both a failing sender and the **real Celery publisher against a closed port**: ingest still 202), sweeper, completion, redelivery, 8-way concurrency, malformed → retries → failed at exactly the cap, backoff enforced, retryable-then-success, non-retryable, stale-worker fencing (two scenarios), dead worker on its last attempt, live lease, injection text, deleted span, DB attempt-cap CHECK, Celery task wiring, manual endpoint (401/404/400/202, failed reset, no duplicates), trace detail and quality analytics.
+- Mutation spot-checks (removing the attempt cap, the fencing token, the lease check, the disabled check, or the insert-once rule) each make tests fail.
+- SDK: **219 passed** (unchanged). `ruff check` and `ruff format --check`, `mypy app` (70 files) and `alembic check` (head `0004`) are clean.
+- Smoke: a real Celery worker started against local Redis, registered both tasks and ran the sweeper (with evaluation disabled → 0). With Redis unreachable, a publish fails in about 3 s inside the background thread, and later ones are skipped by the breaker.
+
+### Not done / limits
+- The Gemini provider is tested only against a mocked transport. **No real Gemini call was made**, so live response shapes and the accepted `responseSchema` keywords are unverified.
+- The `worker`/`beat` images were not built and the full Compose stack was not started (`docker compose config` validates). Still planned for Phase 11.
+- Gemini calls do not use HTTP proxy environment variables (`trust_env=False`, per the fork rule).
+- Changing `EVALUATOR_MODEL` without bumping `JUDGE_PROMPT_VERSION` does not re-evaluate spans that already have a run (one run per span per version).
+- Runs created before a prompt-version bump fail with "evaluator version changed" instead of being re-scored.
+- The rate limit is per worker process, not global.
+
 ## Next up
 
-**Phase 7 — Background worker & quality evaluation** (Celery, LLM-judge on the four allowed dimensions). Waiting for instruction to begin.
+**Phase 8 — Frontend foundation.** Waiting for instruction to begin.
 
 ## Open decisions
 
-- Evaluator LLM provider default (plan assumes Anthropic, configurable to OpenAI or disabled).
 - Whether to run the full Compose stack end-to-end now or at Phase 11.

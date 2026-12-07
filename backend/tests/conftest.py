@@ -49,7 +49,7 @@ from app.db.session import get_db  # noqa: E402
 from app.main import app  # noqa: E402
 
 TABLES = (
-    "evaluations, errors, telemetry_events, spans, traces, api_keys, agents, projects, "
+    "evaluation_runs, evaluations, errors, telemetry_events, spans, traces, api_keys, agents, projects, "
     "users, model_pricing"
 )
 
