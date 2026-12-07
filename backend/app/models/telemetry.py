@@ -5,6 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     Float,
@@ -16,12 +17,14 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, UUIDPrimaryKeyMixin, enum_column
 from app.models.enums import (
+    CostStatus,
     EvaluationDimension,
     EvaluationStatus,
     EventLevel,
@@ -50,10 +53,12 @@ class Trace(UUIDPrimaryKeyMixin, Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     duration_ms: Mapped[float | None] = mapped_column(Float)
-    total_input_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    total_output_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    # NULL means unknown (no pricing available) -- never store a guessed zero.
-    total_cost_usd: Mapped[Decimal | None] = mapped_column(COST)
+    # Sums over the spans that reported usage; NULL when none did (unavailable, not 0).
+    total_input_tokens: Mapped[int | None] = mapped_column(Integer)
+    total_output_tokens: Mapped[int | None] = mapped_column(Integer)
+    # ESTIMATED cost (token usage x configured prices) summed over priced spans; NULL when no
+    # span could be priced -- never a guessed zero.
+    total_estimated_cost_usd: Mapped[Decimal | None] = mapped_column(COST)
     error_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     user_identifier: Mapped[str | None] = mapped_column(String(200))
     session_identifier: Mapped[str | None] = mapped_column(String(200))
@@ -69,7 +74,19 @@ class Span(UUIDPrimaryKeyMixin, Base):
         UniqueConstraint("project_id", "external_span_id", name="uq_spans_project_external"),
         Index("ix_spans_project_started", "project_id", "started_at"),
         Index("ix_spans_trace", "trace_id"),
-        CheckConstraint("input_tokens >= 0 AND output_tokens >= 0", name="tokens_non_negative"),
+        CheckConstraint(
+            "(input_tokens IS NULL OR input_tokens >= 0)"
+            " AND (output_tokens IS NULL OR output_tokens >= 0)"
+            " AND (total_tokens IS NULL OR total_tokens >= 0)"
+            " AND (cached_input_tokens IS NULL OR cached_input_tokens >= 0)"
+            " AND (reasoning_tokens IS NULL OR reasoning_tokens >= 0)",
+            name="tokens_non_negative",
+        ),
+        CheckConstraint(
+            "(estimated_cost_usd IS NULL OR estimated_cost_usd >= 0)"
+            " AND (reported_cost_usd IS NULL OR reported_cost_usd >= 0)",
+            name="cost_non_negative",
+        ),
     )
 
     trace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("traces.id", ondelete="CASCADE"))
@@ -87,9 +104,26 @@ class Span(UUIDPrimaryKeyMixin, Base):
     duration_ms: Mapped[float | None] = mapped_column(Float)
     provider: Mapped[str | None] = mapped_column(String(80))
     model: Mapped[str | None] = mapped_column(String(160))
-    input_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    output_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    cost_usd: Mapped[Decimal | None] = mapped_column(COST)
+    # Token usage exactly as reported by the provider. NULL = unavailable (NOT zero).
+    # input_tokens includes cached_input_tokens; output_tokens includes reasoning_tokens.
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    total_tokens: Mapped[int | None] = mapped_column(Integer)
+    cached_input_tokens: Mapped[int | None] = mapped_column(Integer)
+    reasoning_tokens: Mapped[int | None] = mapped_column(Integer)
+    usage_source: Mapped[str | None] = mapped_column(String(20))  # openai | gemini | manual
+    usage_details: Mapped[dict | None] = mapped_column(JSONB)  # other token categories
+    usage_raw: Mapped[dict | None] = mapped_column(JSONB)  # provider usage object as received
+    # ACTUAL cost as reported by the provider (if it reports one). Never computed by us.
+    reported_cost_usd: Mapped[Decimal | None] = mapped_column(COST)
+    # ESTIMATED cost = reported tokens x price table. Kept apart from reported_cost_usd.
+    estimated_cost_usd: Mapped[Decimal | None] = mapped_column(COST)
+    cost_status: Mapped[CostStatus | None] = mapped_column(enum_column(CostStatus, "cost_status"))
+    cost_details: Mapped[dict | None] = mapped_column(JSONB)  # per-component costs and caveats
+    pricing_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("model_pricing.id", ondelete="SET NULL")
+    )
+    pricing_version: Mapped[int | None] = mapped_column(Integer)  # survives pricing row deletion
     input: Mapped[str | None] = mapped_column(Text)
     output: Mapped[str | None] = mapped_column(Text)
     attributes: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
@@ -172,21 +206,59 @@ class ErrorRecord(UUIDPrimaryKeyMixin, Base):
 
 
 class ModelPricing(UUIDPrimaryKeyMixin, Base):
-    """USD price per 1M tokens, versioned by effective date (global, not per project)."""
+    """USD price per 1M tokens for one provider+model, versioned by effective date.
+
+    ``project_id`` NULL = global default (managed by operators, read-only through the API);
+    otherwise a project-specific price owned by that project. Rows are append-only history:
+    a price change is a new row (next ``version``) and the previous one gets ``effective_to``.
+    No prices are shipped with the application: every price must be entered deliberately.
+    """
 
     __tablename__ = "model_pricing"
     __table_args__ = (
-        UniqueConstraint("provider", "model", "effective_from", name="uq_model_pricing_version"),
-        CheckConstraint(
-            "input_price_per_mtok >= 0 AND output_price_per_mtok >= 0", name="price_non_negative"
+        Index(
+            "uq_model_pricing_project_entry",
+            "project_id",
+            "provider",
+            "model",
+            "match_prefix",
+            "effective_from",
+            unique=True,
+            postgresql_where=text("project_id IS NOT NULL"),
         ),
+        Index(
+            "uq_model_pricing_global_entry",
+            "provider",
+            "model",
+            "match_prefix",
+            "effective_from",
+            unique=True,
+            postgresql_where=text("project_id IS NULL"),
+        ),
+        CheckConstraint(
+            "input_price_per_mtok >= 0 AND output_price_per_mtok >= 0"
+            " AND (cached_input_price_per_mtok IS NULL OR cached_input_price_per_mtok >= 0)",
+            name="price_non_negative",
+        ),
+        CheckConstraint(
+            "effective_to IS NULL OR effective_to > effective_from", name="valid_period"
+        ),
+        CheckConstraint("version >= 1", name="version_positive"),
     )
 
-    provider: Mapped[str] = mapped_column(String(80))
-    model: Mapped[str] = mapped_column(String(160), index=True)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(80))  # stored lower-case
+    model: Mapped[str] = mapped_column(String(160), index=True)  # stored lower-case
+    # If true, ``model`` is a prefix and matches any model name starting with it (opt-in only).
+    match_prefix: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     input_price_per_mtok: Mapped[Decimal] = mapped_column(COST)
     output_price_per_mtok: Mapped[Decimal] = mapped_column(COST)
+    # Price for cached input tokens; NULL = not configured (cached tokens use the input price).
+    cached_input_price_per_mtok: Mapped[Decimal | None] = mapped_column(COST)
     currency: Mapped[str] = mapped_column(String(3), default="USD", server_default="USD")
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     effective_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     effective_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     source_note: Mapped[str | None] = mapped_column(Text)

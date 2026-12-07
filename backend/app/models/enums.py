@@ -43,3 +43,11 @@ class EvaluationStatus(StrEnum):
     PENDING = "pending"
     COMPLETED = "completed"
     FAILED = "failed"
+
+
+class CostStatus(StrEnum):
+    """Why a span has (or lacks) an estimated cost. NULL on non-LLM / not-yet-evaluated spans."""
+
+    ESTIMATED = "estimated"  # computed from reported tokens and a price-table entry
+    NO_USAGE = "no_usage"  # the provider reported no (or incomplete) token usage
+    NO_PRICING = "no_pricing"  # usage is known but no price is configured for provider+model

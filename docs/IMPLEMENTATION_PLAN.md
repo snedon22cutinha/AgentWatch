@@ -78,7 +78,9 @@ Examples: `sdk/examples/simple_agent.py` (no external LLM needed; uses a stub LL
 
 ---
 
-## Phase 4 — Token & cost tracking
+## Phase 4 — Token & cost tracking  ✅ (built before Phase 2; ingestion must call `price_span` — see PROJECT_STATUS.md)
+
+> As built: no seed prices are bundled (operators/projects enter them; `python -m app.cli load-pricing`), prices are versioned/append-only with project overrides, and metrics APIs live under `/projects/{id}/metrics/*`.
 
 **Goal:** accurate, auditable cost estimates.
 

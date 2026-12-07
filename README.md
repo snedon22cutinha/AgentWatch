@@ -75,7 +75,7 @@ with watch.trace("customer-support-agent") as trace:
     with trace.span("knowledge-search", kind="tool") as span:
         span.set_output(search_documents("refund policy"))
     with trace.span("llm-response", kind="llm") as span:
-        span.set_llm(model="my-model", input_tokens=120, output_tokens=24)
+        span.record_usage(llm_response, provider="openai")  # real provider usage; never guessed
     trace.set_output(answer)
 ```
 

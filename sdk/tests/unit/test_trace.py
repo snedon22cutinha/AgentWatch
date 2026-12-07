@@ -137,12 +137,13 @@ def test_capture_io_false_never_records_inputs_or_outputs(make_watch, transport)
         assert rec["input"] is None and rec["output"] is None
 
 
-def test_set_llm_clamps_and_coerces(watch, transport):
+def test_set_llm_ignores_invalid_values_instead_of_inventing_zero(watch, transport):
     with watch.trace("t") as trace, trace.span("s", kind="llm") as span:
         span.set_llm(input_tokens=-5, output_tokens=7)
     deliver(watch)
     s = transport.span("s")
-    assert s["input_tokens"] == 0 and s["output_tokens"] == 7 and s["model"] is None
+    assert s["input_tokens"] is None  # invalid -> unavailable, not clamped to 0
+    assert s["output_tokens"] == 7 and s["model"] is None
 
 
 def test_invalid_kind_falls_back_to_other_with_warning(watch, transport, caplog):

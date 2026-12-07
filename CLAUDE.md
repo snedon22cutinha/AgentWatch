@@ -74,7 +74,7 @@ rates and response-quality scores computed from **real, persisted data**.
 2. **Mock / seed data must be labelled.** Seed scripts live in `scripts/` or `backend/app/db/seed_*.py`, are named `*_dev_*`/`*demo*`, only run on explicit command, and the records they create are tagged (e.g. project name prefixed `[DEMO]` and `is_demo=true`). They must never run automatically in production.
 3. **Quality evaluation dimensions are exactly:** `relevance`, `clarity`, `completeness`, `instruction_following`. Enforce this with an enum at the schema and DB level.
    **Do NOT implement** hallucination detection, groundedness, faithfulness, factual verification, or unsupported-claim detection — not as dimensions, prompts, heuristics, fields, or UI labels.
-4. **Unknown cost is null, not zero.** If a model has no pricing entry, store `cost_usd = NULL` and surface "unknown" in the UI. Never guess a price.
+4. **Unknown cost is null, not zero.** If a model has no pricing entry, store `estimated_cost_usd = NULL` (with `cost_status`) and surface "unknown" in the UI. Never guess a price. Likewise missing token usage is NULL (unavailable), never 0; estimated cost (`estimated_cost_usd`) and provider-reported cost (`reported_cost_usd`) are separate fields.
 5. **Secrets only via environment variables.** No credentials in code, tests, fixtures or Docker files. `.env` is git-ignored; `.env.example` documents every variable.
 6. **The SDK must never break the host application.** All SDK errors are caught and logged; network failures drop or retry spans without raising into user code. Instrumentation overhead must stay small and non-blocking.
 7. **All schema changes via Alembic.** Never use `Base.metadata.create_all()` outside tests.

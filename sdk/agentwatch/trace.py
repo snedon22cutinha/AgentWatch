@@ -31,6 +31,7 @@ from agentwatch.context import (
     restore_var,
     set_var,
 )
+from agentwatch.usage import Usage, count, extract_usage, normalize_cost
 
 if TYPE_CHECKING:
     from agentwatch.client import AgentWatch
@@ -269,8 +270,17 @@ class Span(_Observation):
         self.kind: str = kind
         self.provider: str | None = None
         self.model: str | None = None
-        self.input_tokens = 0
-        self.output_tokens = 0
+        # Token usage: None means "not reported" (never 0 unless the provider said 0).
+        self.input_tokens: int | None = None
+        self.output_tokens: int | None = None
+        self.total_tokens: int | None = None
+        self.cached_input_tokens: int | None = None
+        self.reasoning_tokens: int | None = None
+        self.usage_source: str | None = None
+        self.usage_details: dict[str, int] | None = None
+        self.usage_raw: dict[str, Any] | None = None
+        # Cost reported by the provider itself (actual); distinct from the backend's estimate.
+        self.reported_cost_usd: str | None = None
         self._prev_span: Span | None = None
 
     @property
@@ -289,17 +299,81 @@ class Span(_Observation):
         provider: str | None = None,
         input_tokens: int | None = None,
         output_tokens: int | None = None,
+        total_tokens: int | None = None,
+        cached_input_tokens: int | None = None,
+        reasoning_tokens: int | None = None,
+        reported_cost_usd: Any = None,
     ) -> Span:
-        """Record model and token usage for an LLM call (cost is estimated server-side)."""
+        """Record model and token usage by hand. Arguments left as ``None`` are not touched.
+
+        Use :meth:`record_usage` instead when you have the provider response: it reads the
+        provider's own numbers. Values that are not non-negative integers are ignored (never
+        clamped to 0). ``reported_cost_usd`` is a cost the provider itself reported; the
+        backend's price-table estimate is stored separately.
+        """
         if model is not None:
-            self.model = str(model)[:160]
+            self.model = str(model).strip().removeprefix("models/")[:160] or None
         if provider is not None:
-            self.provider = str(provider)[:80]
-        if input_tokens is not None:
-            self.input_tokens = max(int(input_tokens), 0)
-        if output_tokens is not None:
-            self.output_tokens = max(int(output_tokens), 0)
+            self.provider = str(provider).strip().lower()[:80] or None
+        manual = False
+        for attr, value in (
+            ("input_tokens", input_tokens),
+            ("output_tokens", output_tokens),
+            ("total_tokens", total_tokens),
+            ("cached_input_tokens", cached_input_tokens),
+            ("reasoning_tokens", reasoning_tokens),
+        ):
+            if value is None:
+                continue
+            valid = count(value)
+            if valid is None:
+                logger.warning("agentwatch: ignoring invalid %s=%r", attr, value)
+                continue
+            setattr(self, attr, valid)
+            manual = True
+        if manual and self.usage_source is None:
+            self.usage_source = "manual"
+        if reported_cost_usd is not None:
+            cost = normalize_cost(reported_cost_usd)
+            if cost is None:
+                logger.warning(
+                    "agentwatch: ignoring invalid reported_cost_usd=%r", reported_cost_usd
+                )
+            else:
+                self.reported_cost_usd = cost
         return self
+
+    def record_usage(
+        self, response: Any, *, provider: str | None = None, model: str | None = None
+    ) -> Usage:
+        """Record the token usage reported in an OpenAI or Gemini response.
+
+        ``response`` may be the SDK response object, its dict/JSON form, or just the usage
+        object. ``provider`` (``"openai"``/``"gemini"``) selects the format; when omitted it is
+        detected from the response's shape. Returns the extracted :class:`Usage`; if the
+        provider reported nothing, ``usage.available`` is False and no token field is set (they
+        stay ``None`` -- unavailable -- not 0).
+        """
+        try:
+            usage = extract_usage(response, provider)
+            self.input_tokens = usage.input_tokens
+            self.output_tokens = usage.output_tokens
+            self.total_tokens = usage.total_tokens
+            self.cached_input_tokens = usage.cached_input_tokens
+            self.reasoning_tokens = usage.reasoning_tokens
+            self.usage_details = dict(usage.details) or None
+            self.usage_raw = usage.raw
+            self.usage_source = usage.source if usage.available else None
+            if self.provider is None and usage.source is not None:
+                self.provider = usage.source
+            if model is not None:
+                self.model = str(model).strip().removeprefix("models/")[:160] or None
+            elif self.model is None and usage.model:
+                self.model = usage.model
+            return usage
+        except Exception:
+            logger.debug("agentwatch: record_usage failed", exc_info=True)
+            return Usage()
 
     def span(self, name: str, **kwargs: Any) -> Span:
         """Create a child span of this span."""
@@ -346,6 +420,13 @@ class Span(_Observation):
             "model": self.model,
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
+            "total_tokens": self.total_tokens,
+            "cached_input_tokens": self.cached_input_tokens,
+            "reasoning_tokens": self.reasoning_tokens,
+            "usage_source": self.usage_source,
+            "usage_details": self.usage_details,
+            "usage_raw": self.usage_raw,
+            "reported_cost_usd": self.reported_cost_usd,
             "input": self._input,
             "output": self._output,
             "attributes": self._attributes(),

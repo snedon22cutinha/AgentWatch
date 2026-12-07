@@ -52,8 +52,13 @@ spans. Either array may be empty.
 | `kind` | `agent` \| `llm` \| `tool` \| `api` \| `chain` \| `other` | |
 | `status` | `"ok"` \| `"error"` | |
 | `started_at`, `ended_at`, `duration_ms` | as above | |
-| `provider`, `model` | string \| null | LLM spans. Cost is **not** sent; the backend estimates it from `model_pricing` (unknown model → `NULL`). |
-| `input_tokens`, `output_tokens` | int ≥ 0 | `0` when not reported. |
+| `provider`, `model` | string \| null | LLM spans. The backend estimates cost from the versioned price table (unknown model → `NULL`, `cost_status = no_pricing`). |
+| `input_tokens`, `output_tokens` | int ≥ 0 \| null | **`null` = the provider did not report it** (never `0`). `input_tokens` includes cached tokens; `output_tokens` includes reasoning/thinking tokens. |
+| `total_tokens`, `cached_input_tokens`, `reasoning_tokens` | int ≥ 0 \| null | As reported by the provider; informational subsets/total. |
+| `usage_source` | `"openai"` \| `"gemini"` \| `"manual"` \| null | Where the numbers came from. |
+| `usage_details` | object \| null | Other categories (audio, prediction, tool-use, per-modality) as `{name: int}`. |
+| `usage_raw` | object \| null | The provider's usage object as received, for auditing. |
+| `reported_cost_usd` | decimal string \| null | A cost the *provider* reported (actual). Stored separately from the backend's estimate; never mixed. |
 | `input`, `output` | string \| null | |
 | `attributes` | object | Custom metadata. `auto_closed: true` if the SDK closed a span the user left open. |
 | `error` | object \| null | `{"type", "message", "stack_trace"}` → one row in `errors`. |

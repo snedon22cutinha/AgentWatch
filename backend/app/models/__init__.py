@@ -1,4 +1,5 @@
 from app.models.enums import (
+    CostStatus,
     EvaluationDimension,
     EvaluationStatus,
     EventLevel,
@@ -18,6 +19,7 @@ from app.models.telemetry import (
 from app.models.user import User
 
 __all__ = [
+    "CostStatus",
     "Agent",
     "ApiKey",
     "ErrorRecord",

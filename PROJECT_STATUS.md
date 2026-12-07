@@ -1,6 +1,6 @@
 # AgentWatch — Project Status
 
-Last updated: 2026-12-07 (Phase 3 SDK added)
+Last updated: 2026-12-07 (Phase 4 token/latency/cost added)
 
 Legend: ✅ done · 🔄 in progress · ⏳ pending
 
@@ -10,7 +10,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ pending
 | 1 | Backend foundation: FastAPI app, config, DB, Alembic, all models, auth (register/login/JWT), projects, agents, API keys, health, Docker | ✅ |
 | 2 | Telemetry ingestion API (`/ingest/batch` per `docs/SDK_WIRE_FORMAT.md`, trace/span upsert, API-key auth on ingest) | ⏳ **next** |
 | 3 | Python SDK core (tracing, context propagation, batching exporter) | ✅ |
-| 4 | Token & cost tracking (pricing seed data, cost calculation) | ⏳ |
+| 4 | Token & cost tracking: provider usage extraction, latency, versioned pricing, cost estimates, metrics APIs | ✅ (ingest wiring pending Phase 2) |
 | 5 | Query APIs (trace list/detail, filters, error log) | ⏳ |
 | 6 | Analytics APIs (aggregations over real data) | ⏳ |
 | 7 | Background worker & quality evaluation (4 dimensions) | ⏳ |
@@ -103,6 +103,37 @@ contract**; it has not been tested against the real backend.
 - A trace appears in the backend only once it finishes (its spans arrive as they finish).
 - No LLM-client integrations (Anthropic/OpenAI wrappers) yet; the `sdk/agentwatch/integrations/` folder is empty. Cost is estimated server-side (Phase 4), not by the SDK.
 - Only tested on Python 3.12 / macOS. `requires-python >= 3.11`.
+
+## Phase 4 — Token usage, latency and cost (completed 2026-12-07)
+
+### SDK (`sdk/agentwatch/usage.py`, `trace.py`)
+- `extract_openai_usage` / `extract_gemini_usage` / `extract_usage` (auto-detect) read the usage the provider **actually returned** (objects or dicts; Chat Completions + Responses API names; Gemini snake/camelCase). Input and output stored separately; cached, reasoning/thinking, audio, prediction, tool-use and per-modality counts captured; raw usage object kept for audit.
+- **No fabrication:** missing/invalid usage → `None` ("unavailable"), never `0`. `span.record_usage(response)` and `span.set_llm(...)` (invalid values ignored). Provider-reported cost goes in `reported_cost_usd`.
+- Normalisation: `input_tokens` includes cached; `output_tokens` includes reasoning (Gemini thoughts added to candidates).
+- Latency: `time.perf_counter()` per span; trace duration measured start→end of the trace itself, not summed from spans (tested with parallel spans, fake clock, wall-clock going backwards).
+- Wire format extended (`docs/SDK_WIRE_FORMAT.md`).
+
+### Backend
+- Migration `0002` (hand-reviewed; renames cost columns, no data loss). Span/trace tokens are now nullable (NULL = unavailable); new columns for total/cached/reasoning tokens, usage source/details/raw, `reported_cost_usd`, `estimated_cost_usd`, `cost_status` (`estimated | no_usage | no_pricing`), `cost_details` (per-component costs + pricing snapshot), `pricing_id`, `pricing_version`.
+- **Pricing:** per-1M-token prices (API also shows per-token), per provider+model, versioned and append-only, `effective_from/to`, project overrides of global defaults, optional cached-input price, opt-in prefix matching. **No prices are bundled** — add them via `POST /projects/{id}/pricing` or `python -m app.cli load-pricing FILE.json`; never guessed.
+- **Cost:** input tokens × input price + output tokens × output price (Decimal, 8 dp, components sum to total). Estimate (`estimated_cost_usd`) is kept apart from provider-reported (`reported_cost_usd`). Each span stores the pricing id/version used. Cached tokens without a cached price are charged at the input price and flagged in `cost_details.notes`.
+- Services: `services/cost.price_span`, `recompute_trace_totals`, `recalculate_project_costs`.
+- Endpoints: `POST/GET /projects/{id}/pricing`, `GET/PATCH …/pricing/{pid}`, `POST …/pricing/recalculate`; `GET /projects/{id}/metrics/{summary,latency,cost/by-model,cost/by-agent,slowest}` (`from`/`to` window, default 7 days, max 366; `limit` 1–100). Totals are `null` when nothing was reported; spans without usage / without a price are counted, not zero-filled.
+
+### Test results
+- SDK: **218 passed**; `ruff` and `mypy` clean.
+- Backend: **106 passed** (real PostgreSQL); `ruff`, `mypy app` clean; `alembic check` reports no drift. New tests cover cost arithmetic and rounding, pricing API/versioning/resolution/isolation, span costing (unknown stays NULL), recalculation idempotency, metrics with hand-computed expected numbers, window validation, auth/isolation, DB constraints, and the CLI.
+
+### Notes / limitations
+- There is no ingest endpoint yet, so nothing calls `price_span` automatically. **Phase 2 must call `price_span` for each LLM span and `recompute_trace_totals` per trace** (and store the new wire fields). Until then metrics tests seed rows directly (test data only).
+- Gemini/OpenAI only; other providers need an extractor. Prices must be entered/reviewed by the operator.
+
+### Phase 4 verification pass (2026-12-07)
+Audited against the spec; extraction, latency, pricing and missing-usage handling confirmed complete. Two gaps fixed:
+1. **Partial cost totals could be mistaken for full cost.** `GET …/metrics/slowest` now returns `llm_spans`, `llm_spans_without_usage`, `llm_spans_without_price` and `cost_complete` per trace.
+2. **Anthropic-shaped responses were auto-labelled `openai`** (same field names as the OpenAI Responses API). Auto-detect now returns "unavailable" for them; an explicit `provider=` is unchanged. Only OpenAI and Gemini are supported.
+
+Results: backend 108 tests and SDK 219 tests pass; ruff, mypy and `alembic check` clean.
 
 ## Next up
 

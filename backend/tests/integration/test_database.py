@@ -133,11 +133,11 @@ async def test_full_telemetry_graph_persists_and_defaults(db):
     )
     await db.commit()
     await db.refresh(span)
-    assert span.input_tokens == 0 and span.output_tokens == 0
-    assert span.cost_usd is None, "unknown cost must be NULL, not 0"
+    assert span.input_tokens is None and span.output_tokens is None, "unavailable, not 0"
+    assert span.estimated_cost_usd is None, "unknown cost must be NULL, not 0"
     assert span.attributes == {}
     await db.refresh(trace)
-    assert trace.total_cost_usd is None and trace.error_count == 0
+    assert trace.total_estimated_cost_usd is None and trace.error_count == 0
 
 
 async def test_project_delete_cascades_to_all_telemetry(db):

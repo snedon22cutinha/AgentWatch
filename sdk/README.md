@@ -47,9 +47,32 @@ Requires Python 3.11+. The only runtime dependency is `httpx`.
 | Custom metadata | `metadata=`, `set_metadata`, `update_metadata` | same |
 | Agent name, user ID, session ID | `agent_name=`, `user_id=`, `session_id=` | – |
 | Kind | – | `agent`, `llm`, `tool`, `api`, `chain`, `other` |
-| Model, provider, token counts | – | `span.set_llm(...)` (cost is estimated by the backend) |
+| Model, provider, token usage | – | `span.record_usage(response, provider=...)` or `span.set_llm(...)` (cost is estimated by the backend) |
 
 Durations use a monotonic clock; timestamps are UTC.
+
+## Token usage and latency
+
+```python
+with trace.span("llm", kind="llm") as span:
+    response = openai_client.chat.completions.create(...)  # or a Gemini response
+    span.record_usage(
+        response, provider="openai", model="gpt-x"
+    )  # provider optional: auto-detected
+```
+
+`record_usage` / `agentwatch.extract_usage` read the usage the provider actually returned:
+OpenAI (`prompt_tokens`/`completion_tokens`/`total_tokens`, Responses-API names, cached and
+reasoning details) and Gemini (`promptTokenCount`/`candidatesTokenCount`/`totalTokenCount`,
+cached, thoughts, tool-use, per-modality; SDK objects or REST dicts). Input and output are kept
+separate. **Nothing is invented**: if the response has no usage, tokens stay `None` (unavailable),
+not `0`. Normalisation: `input_tokens` includes cached tokens; `output_tokens` includes
+reasoning tokens (Gemini `thoughtsTokenCount` is added to `candidatesTokenCount`).
+`set_llm(..., reported_cost_usd=...)` records a provider-reported cost, kept apart from the
+backend's estimate.
+
+Durations use `time.perf_counter()` per span; a trace's duration is its own start-to-end
+measurement, **not** the sum of its spans (spans may run in parallel).
 
 ## Usage
 
