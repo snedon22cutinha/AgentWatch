@@ -94,13 +94,16 @@ Examples: `sdk/examples/simple_agent.py` (no external LLM needed; uses a stub LL
 
 ---
 
-## Phase 5 — Query APIs
+## Phase 5 — Query APIs  ✅
 
-- `GET /api/v1/projects/{id}/traces` — filters: time range, status, name, model, min/max latency, has_error, tag; sort; cursor pagination.
-- `GET /api/v1/traces/{id}` — trace with full span tree and evaluations.
-- `GET /api/v1/projects/{id}/spans` — filter by kind (tool/api/llm), name, status.
-- `GET /api/v1/projects/{id}/errors` — error spans grouped by `(error_type, normalized message)` with count, first/last seen, sample trace IDs.
-- Tests for each filter, pagination stability, and tree construction.
+All endpoints require a dashboard JWT; data is scoped to projects the caller owns (other users' projects and traces return 404, identical to missing ones).
+
+- `GET /api/v1/projects/{id}/traces` — filters: `from`/`to`, `status` (repeatable), `name` (substring), `agent_id`, `model`, `min_duration_ms`/`max_duration_ms`, `has_error`, `user_id`, `session_id`, `tag` (`key` or `key:value`, repeatable); `sort` = `started_at | duration_ms | cost | error_count | name`, `order`; **keyset cursor pagination** (`cursor`/`next_cursor`, `limit` ≤ 100, optional `include_total`). Items include tokens, estimated cost, error count, span count, models and cost-coverage flags.
+- `GET /api/v1/traces/{id}` — trace with its span tree (pre-order list with `depth`/`parent_span_id`/`offset_ms`), per-span usage, estimated vs reported cost, pricing version, errors, and evaluations (empty until Phase 7).
+- `GET /api/v1/projects/{id}/spans` — filters: kind, status, name, model, trace_id, duration, time range; same sort/cursor scheme.
+- `GET /api/v1/projects/{id}/errors` — error log grouped by fingerprint (type + normalised message): count, affected traces, first/last seen, sample message and up to 5 recent trace IDs; filters `from`/`to`/`error_type`/`q`; sort `last_seen | first_seen | count`. `GET …/errors/{fingerprint}` lists occurrences with stack traces.
+- Migration `0003` adds the supporting indexes (status/duration/kind/model/fingerprint and a GIN index for tag filters).
+- Tests: every filter, sorting incl. NULLs-last and tie-breaks, pagination stability (including new data arriving mid-walk), tree construction (orphans, cycles, truncation), error grouping, validation, auth/isolation, constant query count, and planner index usage.
 
 ---
 

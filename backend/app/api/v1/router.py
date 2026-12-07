@@ -1,6 +1,17 @@
 from fastapi import APIRouter
 
-from app.api.v1.routes import agents, api_keys, auth, health, ingest, metrics, pricing, projects
+from app.api.v1.routes import (
+    agents,
+    api_keys,
+    auth,
+    errors,
+    health,
+    ingest,
+    metrics,
+    pricing,
+    projects,
+    traces,
+)
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(health.router)
@@ -11,3 +22,5 @@ api_router.include_router(api_keys.router)
 api_router.include_router(pricing.router)
 api_router.include_router(metrics.router)
 api_router.include_router(ingest.router)
+api_router.include_router(traces.router)
+api_router.include_router(errors.router)

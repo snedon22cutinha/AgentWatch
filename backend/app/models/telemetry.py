@@ -41,6 +41,11 @@ class Trace(UUIDPrimaryKeyMixin, Base):
     __table_args__ = (
         UniqueConstraint("project_id", "external_trace_id", name="uq_traces_project_external"),
         Index("ix_traces_project_started", "project_id", "started_at"),
+        Index("ix_traces_project_status_started", "project_id", "status", "started_at"),
+        Index("ix_traces_project_duration", "project_id", "duration_ms"),
+        Index(
+            "ix_traces_attributes_gin", "attributes", postgresql_using="gin"
+        ),  # tag filter: attributes @> / ?
     )
 
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
@@ -74,6 +79,8 @@ class Span(UUIDPrimaryKeyMixin, Base):
         UniqueConstraint("project_id", "external_span_id", name="uq_spans_project_external"),
         Index("ix_spans_project_started", "project_id", "started_at"),
         Index("ix_spans_trace", "trace_id"),
+        Index("ix_spans_project_kind_started", "project_id", "kind", "started_at"),
+        Index("ix_spans_project_model", "project_id", "model"),
         CheckConstraint(
             "(input_tokens IS NULL OR input_tokens >= 0)"
             " AND (output_tokens IS NULL OR output_tokens >= 0)"
@@ -188,7 +195,10 @@ class ErrorRecord(UUIDPrimaryKeyMixin, Base):
     """A recorded error occurrence, for the error log and grouping by fingerprint."""
 
     __tablename__ = "errors"
-    __table_args__ = (Index("ix_errors_project_occurred", "project_id", "occurred_at"),)
+    __table_args__ = (
+        Index("ix_errors_project_occurred", "project_id", "occurred_at"),
+        Index("ix_errors_project_fingerprint", "project_id", "fingerprint", "occurred_at"),
+    )
 
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     trace_id: Mapped[uuid.UUID | None] = mapped_column(

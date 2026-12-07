@@ -1,6 +1,6 @@
 # AgentWatch — Project Status
 
-Last updated: 2026-12-07 (Phase 4 verification pass)
+Last updated: 2026-12-07 (Phase 5 query APIs added)
 
 Legend: ✅ done · 🔄 in progress · ⏳ pending
 
@@ -11,8 +11,8 @@ Legend: ✅ done · 🔄 in progress · ⏳ pending
 | 2 | Telemetry ingestion API (`/ingest/batch` per `docs/SDK_WIRE_FORMAT.md`, trace/span upsert, API-key auth on ingest) | ✅ |
 | 3 | Python SDK core (tracing, context propagation, batching exporter) | ✅ |
 | 4 | Token & cost tracking: provider usage extraction, latency, versioned pricing, cost estimates, metrics APIs | ✅ |
-| 5 | Query APIs (trace list/detail, filters, error log) | ⏳ **next** |
-| 6 | Analytics APIs (aggregations over real data) | ⏳ |
+| 5 | Query APIs (trace list/detail, filters, error log) | ✅ |
+| 6 | Analytics APIs (aggregations over real data) | ⏳ **next** |
 | 7 | Background worker & quality evaluation (4 dimensions) | ⏳ |
 | 8 | Frontend foundation (Vite, Tailwind, routing, API client) | ⏳ |
 | 9 | Dashboard pages | ⏳ |
@@ -149,9 +149,32 @@ Gaps found and fixed:
 
 Results: backend **150 passed**, SDK **219 passed**; ruff, mypy and `alembic check` clean. All Phase 2 ingestion tests still pass. Known limitation (unchanged): per-model cost rows group by the model string as sent (case-sensitive).
 
+## Phase 5 — Query APIs (completed 2026-12-07)
+
+### What was built
+- `app/services/query.py`, `app/schemas/query.py`, routes `traces.py` and `errors.py`. Everything is a SQL query over ingested rows (nothing hardcoded), scoped to a project the caller owns; unauthenticated → 401, other users' projects/traces → 404 (indistinguishable from missing).
+- **Trace list** `GET /projects/{id}/traces`: filters time range, status (multi), name substring (LIKE wildcards escaped), agent, model (has an LLM span with it), min/max duration, has_error, user, session, tags (`key` / `key:value`, ANDed). Sort by `started_at | duration_ms | cost | error_count | name`, asc/desc, NULLs always last, `id` tie-break. **Keyset cursor pagination** (opaque cursor bound to its sort/order; tampered or mismatched cursors → 400), `limit` 1–100, `include_total` optional. Each item carries tokens, estimated cost, error and span counts, models, and coverage flags (`llm_spans`, `…_without_usage`, `…_without_price`, `cost_complete`) so partial totals are never read as full cost.
+- **Trace detail** `GET /traces/{id}`: trace fields, trace-level error, spans as a pre-order tree list (`depth`, `parent_span_id`, `offset_ms` for waterfalls; orphans become roots; parent cycles are tolerated; iterative so deep traces are safe; capped at 5000 spans with `spans_truncated`), per-span usage, estimated vs provider-reported cost, cost status/details, pricing version, error, and evaluations (empty until Phase 7).
+- **Span list** `GET /projects/{id}/spans`: kind, status, name, model, trace, duration, time-range filters; same sorting/cursor scheme; lists omit large input/output text.
+- **Error log** `GET /projects/{id}/errors` (grouped by fingerprint = type + normalised message: count, affected traces, first/last seen, latest sample message, up to 5 most recent trace ids; filters, sort, limit/offset) and `GET …/errors/{fingerprint}` (occurrences with stack trace and span name/kind).
+- **Efficiency:** migration `0003` adds `(project_id, status, started_at)` and `(project_id, duration_ms)` on traces, `(project_id, kind, started_at)` and `(project_id, model)` on spans, `(project_id, fingerprint, occurred_at)` on errors, and a GIN index on `traces.attributes` for tag filters. Lists use keyset pagination (cost independent of depth) and exactly one aggregate query to enrich a whole page (no N+1; a test asserts the statement count is the same for 3 and 12 traces). A test checks the planner uses the new indexes.
+
+### Compatibility
+Reads exactly what Phase 2 ingestion stores and what Phase 4 computes (NULL = unknown; estimated vs reported cost kept apart). A test checks list totals agree with `/metrics/summary` and `/metrics/slowest`. No ingestion, SDK, or metrics behaviour changed.
+
+### Test results
+- Backend **256 passed** (106 new in `test_queries.py`, against real PostgreSQL, data entered through the real ingest endpoint); SDK **219 passed** (unchanged).
+- `ruff` (check + format), `mypy app` (53 files) and SDK `mypy`/`ruff` clean; `alembic check` reports no drift at head `0003` (the dev DB had to be upgraded from `0002` first).
+- Mutation spot-checks (remove ownership check, LIKE escaping, NULL handling and tie-break in the cursor) each make tests fail.
+
+### Limits / notes
+- Tag filters match string values only (`key:value`) or key presence; other JSON types need `key` alone.
+- `model` filter is an exact match on the stored (prefix-normalised) model name; error groups use limit/offset (group counts are small), lists use cursors.
+- Per-trace span cap of 5000 in the detail view; no full-text search on inputs/outputs.
+
 ## Next up
 
-**Phase 5 — Query APIs** (trace list/detail with span tree, filters, error log). Waiting for instruction to begin.
+**Phase 6 — Analytics APIs** (summary, timeseries, breakdowns, quality). Waiting for instruction to begin.
 
 ## Open decisions
 
