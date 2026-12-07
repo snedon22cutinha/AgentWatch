@@ -12,6 +12,7 @@ from app.schemas.common import Name, OptionalText
 class ProjectCreate(BaseModel):
     name: Name
     description: OptionalText | None = None
+    is_demo: bool = False  # labels generated sample data; cannot be changed later
 
 
 class ProjectUpdate(BaseModel):

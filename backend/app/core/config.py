@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     # Celery per-worker rate limit for judge calls, e.g. "30/m". Empty = unlimited.
     evaluation_rate_limit: str = "30/m"
 
+    @field_validator("refresh_cookie_secure", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, v: object) -> object:
+        return None if v == "" else v  # Compose passes an unset variable as an empty string
+
     @field_validator("secret_key")
     @classmethod
     def _secret_key_strong_enough(cls, v: SecretStr) -> SecretStr:

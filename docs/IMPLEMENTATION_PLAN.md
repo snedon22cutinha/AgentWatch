@@ -169,7 +169,7 @@ No hallucination/groundedness/faithfulness/factual-verification/unsupported-clai
 
 ---
 
-## Phase 11 — Deployment polish
+## Phase 11 — Deployment polish  ✅
 
 - Complete `docker-compose.yml`: postgres, redis, api (runs migrations on start), worker, beat, frontend; healthchecks, volumes, `.env` usage.
 - `scripts/seed_demo_data.py` — **demo-only**, explicit opt-in, generates data by actually running the SDK against the API (so analytics are still computed from ingested data), records tagged `[DEMO]`.

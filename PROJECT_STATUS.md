@@ -1,6 +1,6 @@
 # AgentWatch — Project Status
 
-Last updated: 2026-12-07 (Phase 10 auth and hardening added)
+Last updated: 2026-12-07 (Phase 11 deployment polish added)
 
 Legend: ✅ done · 🔄 in progress · ⏳ pending
 
@@ -17,7 +17,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ pending
 | 8 | Frontend foundation (Vite, Tailwind, routing, API client, auth) | ✅ |
 | 9 | Dashboard pages | ✅ |
 | 10 | Hardening (rate limiting, retention, refresh tokens, security review) | ✅ |
-| 11 | Full Docker Compose (worker, frontend), CI, end-to-end test, final docs | ⏳ **next** |
+| 11 | Full Docker Compose (worker, frontend), CI, end-to-end test, final docs | ✅ |
 
 ## Phase 1 — completed (2026-12-07)
 
@@ -337,10 +337,33 @@ Accepted, not fixed:
 - The full Compose stack and a live Celery beat run were not exercised; the retention job is tested by calling it.
 - The bundle-size warning from Phase 9 remains.
 
+## Phase 11 — Deployment polish (completed 2026-12-07)
+
+### What was built
+- **Compose:** postgres, redis, api (migrates on start), worker, beat, frontend, with healthchecks (all but beat), restart policies and the `pgdata` volume. Ports are configurable and bound to `127.0.0.1` by default.
+- **Demo data:** `scripts/seed_demo_data.py` (opt-in, local only unless `--allow-remote`) sends invented traces through the real SDK into a `[DEMO]` project. No quality scores.
+- **End to end:** `e2e/run.sh` builds a throwaway stack and checks SDK to API to analytics, the dashboard headers and CORS, retention run by the worker, a beat-scheduled task, and the demo script.
+- **CI:** `.github/workflows/ci.yml` (backend, SDK on 3.11 and 3.12, frontend, end to end).
+- **Docs:** `README.md` rewritten with quick start, SDK guide, architecture and operating notes.
+
+### Changes beyond the plan
+- `POST /projects` accepts `is_demo` (set only at creation), so demo data is flagged as the project rules require.
+- `.env.example` no longer ships placeholder secrets: Compose now stops until `SECRET_KEY` and `POSTGRES_PASSWORD` are set.
+- A blank `REFRESH_COOKIE_SECURE` now means unset; `FORWARDED_ALLOW_IPS` is passed to the API.
+
+### Test results
+- Backend **428 passed** (2 new), SDK **230**, frontend **116**, end to end **6**; lint, format, type checks and build pass.
+- The README quick start was followed on a clean copy (on ports 8001 and 8081): every service came up healthy.
+
+### Not done / limits
+- **CI has never run on GitHub.** Its backend, SDK and frontend steps were replayed in Linux containers (Python 3.12, Node 22); the replayed backend run had 426 passes and 2 database connection timeouts reaching the host, and both tests pass in the local run. The SDK on Python 3.11 was not run.
+- Quality evaluation still has not called the real Gemini API; the end-to-end test runs with it off.
+- No TLS proxy, backup job or published images. The bundle-size warning from Phase 9 remains.
+
 ## Next up
 
-**Phase 11 — Deployment polish.** Waiting for instruction to begin.
+All planned phases are built. Still to verify: the first CI run on GitHub (the repository has no remote), and quality evaluation against the real Gemini API.
 
 ## Open decisions
 
-- Whether to run the full Compose stack end-to-end now or at Phase 11.
+- None.

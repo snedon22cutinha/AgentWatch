@@ -590,3 +590,24 @@ def test_database_errors_do_not_carry_statement_parameters():
         assert "SECRET-PROMPT" not in statement_and_params
     finally:
         reset_sync_engine()
+
+
+# -- demo labelling and Compose configuration (Phase 11) --------------------------------------
+
+
+async def test_a_project_can_be_labelled_demo_only_at_creation(client, alice):
+    headers = alice[0]
+    plain = await client.post(f"{API}/projects", json={"name": "real"}, headers=headers)
+    demo = await client.post(
+        f"{API}/projects", json={"name": "[DEMO] x", "is_demo": True}, headers=headers
+    )
+    assert plain.json()["is_demo"] is False and demo.json()["is_demo"] is True
+    patched = await client.patch(
+        f"{API}/projects/{plain.json()['id']}", json={"is_demo": True}, headers=headers
+    )
+    assert patched.json()["is_demo"] is False
+
+
+def test_blank_cookie_setting_means_unset():
+    base = {"secret_key": "x" * 40, "_env_file": None}
+    assert Settings(environment="production", refresh_cookie_secure="", **base).cookie_secure

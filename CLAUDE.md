@@ -137,4 +137,10 @@ cd sdk && pip install -e ".[dev]" && pytest
 
 # Frontend
 cd frontend && npm install && npm run dev
+
+# End to end (builds a throwaway Compose stack, then removes it)
+e2e/run.sh
+
+# Demo data (opt-in; needs a running API)
+sdk/.venv/bin/python scripts/seed_demo_data.py --create-demo-data
 ```

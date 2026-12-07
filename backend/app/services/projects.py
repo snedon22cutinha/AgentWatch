@@ -58,7 +58,9 @@ async def get_owned_project(
 async def create_project(
     session: AsyncSession, owner_id: uuid.UUID, data: ProjectCreate
 ) -> Project:
-    project = Project(owner_id=owner_id, name=data.name, description=data.description)
+    project = Project(
+        owner_id=owner_id, name=data.name, description=data.description, is_demo=data.is_demo
+    )
     session.add(project)
     try:
         await session.commit()

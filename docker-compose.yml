@@ -1,7 +1,33 @@
-# Secrets come from the git-ignored .env file (see .env.example).
+# The full AgentWatch stack. Copy .env.example to .env, set SECRET_KEY and POSTGRES_PASSWORD, then:
+#   docker compose up --build
+# Dashboard http://localhost:8080, API http://localhost:8000 (see README.md to change ports).
+
+x-backend-env: &backend-env
+  ENVIRONMENT: ${ENVIRONMENT:-development}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env (at least 32 random characters)}
+  POSTGRES_USER: ${POSTGRES_USER:-agentwatch}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+  POSTGRES_DB: ${POSTGRES_DB:-agentwatch}
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  REDIS_URL: redis://redis:6379/0
+  CELERY_BROKER_URL: redis://redis:6379/1
+  # Quality evaluation: off by default (sends prompts/responses to the provider, costs money).
+  EVALUATION_ENABLED: ${EVALUATION_ENABLED:-false}
+  EVALUATOR_PROVIDER: ${EVALUATOR_PROVIDER:-gemini}
+  EVALUATOR_MODEL: ${EVALUATOR_MODEL:-}
+  EVALUATOR_API_KEY: ${EVALUATOR_API_KEY:-}
+  EVALUATOR_TIMEOUT_SECONDS: ${EVALUATOR_TIMEOUT_SECONDS:-30}
+  EVALUATION_SAMPLE_RATE: ${EVALUATION_SAMPLE_RATE:-1.0}
+  EVALUATION_MAX_ATTEMPTS: ${EVALUATION_MAX_ATTEMPTS:-3}
+  EVALUATION_MAX_CHARS: ${EVALUATION_MAX_CHARS:-8000}
+  EVALUATION_RATE_LIMIT: ${EVALUATION_RATE_LIMIT-30/m}
+
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-agentwatch}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -14,77 +40,92 @@ services:
       timeout: 3s
       retries: 10
 
+  # Holds only the job queue and rate-limit counters; evaluation runs are also in PostgreSQL.
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
 
+  # Applies database migrations on start.
   api:
     build: ./backend
+    restart: unless-stopped
     environment:
-      ENVIRONMENT: ${ENVIRONMENT:-development}
-      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
-      POSTGRES_USER: ${POSTGRES_USER:-agentwatch}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-agentwatch}
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: "5432"
-      REDIS_URL: redis://redis:6379/0
-      CELERY_BROKER_URL: redis://redis:6379/1
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      <<: *backend-env
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${DASHBOARD_PORT:-8080},http://localhost:5173}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
       REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-14}
+      REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE:-}
       INGEST_RATE_LIMIT_PER_MINUTE: ${INGEST_RATE_LIMIT_PER_MINUTE:-600}
       AUTH_RATE_LIMIT_PER_MINUTE: ${AUTH_RATE_LIMIT_PER_MINUTE:-10}
-      <<: &evaluation-env
-        EVALUATION_ENABLED: ${EVALUATION_ENABLED:-false}
-        EVALUATOR_PROVIDER: ${EVALUATOR_PROVIDER:-gemini}
-        EVALUATOR_MODEL: ${EVALUATOR_MODEL:-}
-        EVALUATOR_API_KEY: ${EVALUATOR_API_KEY:-}
-        EVALUATION_SAMPLE_RATE: ${EVALUATION_SAMPLE_RATE:-1.0}
-        EVALUATION_MAX_ATTEMPTS: ${EVALUATION_MAX_ATTEMPTS:-3}
+      MAX_REQUEST_BYTES: ${MAX_REQUEST_BYTES:-262144}
+      # Behind a reverse proxy: its address, so rate limits see the real client.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
     ports:
-      - "8000:8000"
+      - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
 
-  # Background worker: data retention, and quality evaluations (off unless EVALUATION_ENABLED).
+  # Background jobs: data retention and, when enabled, quality evaluation.
   worker:
     build: ./backend
+    restart: unless-stopped
     command: ["celery", "-A", "app.workers.celery_app", "worker", "-Q", "evaluations", "-l", "info"]
-    environment: &worker-env
-      ENVIRONMENT: ${ENVIRONMENT:-development}
-      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
-      POSTGRES_USER: ${POSTGRES_USER:-agentwatch}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-agentwatch}
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: "5432"
-      REDIS_URL: redis://redis:6379/0
-      CELERY_BROKER_URL: redis://redis:6379/1
-      <<: *evaluation-env
+    environment: *backend-env
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 15s
     depends_on:
-      postgres:
-        condition: service_healthy
+      api:
+        condition: service_healthy # migrations have been applied
       redis:
         condition: service_healthy
-      api:
-        condition: service_started  # the api container applies migrations
 
   # Exactly one beat: schedules retention and re-dispatches undelivered evaluation runs.
   beat:
     build: ./backend
-    command: ["celery", "-A", "app.workers.celery_app", "beat", "-l", "info",
-              "--schedule", "/tmp/celerybeat-schedule"]
-    environment: *worker-env
+    restart: unless-stopped
+    command:
+      ["celery", "-A", "app.workers.celery_app", "beat", "-l", "info",
+       "--schedule", "/tmp/celerybeat-schedule"]
+    environment: *backend-env
     depends_on:
+      api:
+        condition: service_healthy
       redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Baked into the bundle: rebuild after changing it.
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:${API_PORT:-8000}}
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${DASHBOARD_PORT:-8080}:80"
+    depends_on:
+      api:
         condition: service_healthy
 
 volumes:
