@@ -1,6 +1,6 @@
 # AgentWatch — Project Status
 
-Last updated: 2026-12-07 (Phase 4 token/latency/cost added)
+Last updated: 2026-12-07 (Phase 4 verification pass)
 
 Legend: ✅ done · 🔄 in progress · ⏳ pending
 
@@ -8,10 +8,10 @@ Legend: ✅ done · 🔄 in progress · ⏳ pending
 |---|-------|--------|
 | 0 | Project setup: docs, folder structure, plan | ✅ |
 | 1 | Backend foundation: FastAPI app, config, DB, Alembic, all models, auth (register/login/JWT), projects, agents, API keys, health, Docker | ✅ |
-| 2 | Telemetry ingestion API (`/ingest/batch` per `docs/SDK_WIRE_FORMAT.md`, trace/span upsert, API-key auth on ingest) | ⏳ **next** |
+| 2 | Telemetry ingestion API (`/ingest/batch` per `docs/SDK_WIRE_FORMAT.md`, trace/span upsert, API-key auth on ingest) | ✅ |
 | 3 | Python SDK core (tracing, context propagation, batching exporter) | ✅ |
-| 4 | Token & cost tracking: provider usage extraction, latency, versioned pricing, cost estimates, metrics APIs | ✅ (ingest wiring pending Phase 2) |
-| 5 | Query APIs (trace list/detail, filters, error log) | ⏳ |
+| 4 | Token & cost tracking: provider usage extraction, latency, versioned pricing, cost estimates, metrics APIs | ✅ |
+| 5 | Query APIs (trace list/detail, filters, error log) | ⏳ **next** |
 | 6 | Analytics APIs (aggregations over real data) | ⏳ |
 | 7 | Background worker & quality evaluation (4 dimensions) | ⏳ |
 | 8 | Frontend foundation (Vite, Tailwind, routing, API client) | ⏳ |
@@ -104,6 +104,16 @@ contract**; it has not been tested against the real backend.
 - No LLM-client integrations (Anthropic/OpenAI wrappers) yet; the `sdk/agentwatch/integrations/` folder is empty. Cost is estimated server-side (Phase 4), not by the SDK.
 - Only tested on Python 3.12 / macOS. `requires-python >= 3.11`.
 
+## Phase 2 — Telemetry ingestion (completed 2026-12-07)
+
+- `POST /api/v1/ingest/batch` (`app/api/v1/routes/ingest.py`, `app/services/ingest.py`, `app/schemas/ingest.py`), implementing `docs/SDK_WIRE_FORMAT.md`. Auth via `X-AgentWatch-Key` (hashed lookup, revoked/unknown → identical 401, `last_used_at` updated); the key decides the project.
+- **Per-item validation:** invalid traces/spans are rejected individually and reported by index (`202` with `rejected`); the rest of the batch is stored. Bounds on ids, names, timestamps (timezone required, end ≥ start), token counts (strict non-negative ints), costs, enums; NUL stripped, long text truncated and flagged, oversized JSON rejected. Body ≤ 5 MiB (streamed, stops reading at the limit) and ≤ 1000 items → 413.
+- **Idempotent upserts** on `(project_id, external_trace_id)` / `(project_id, external_span_id)` in one transaction; re-sending a batch changes nothing. **Order independent:** span-before-trace creates a placeholder trace that the real trace later fills in without losing spans; children before parents are linked once both exist (same trace only).
+- At ingest: agents created by name, LLM spans priced via `price_span` (NULL when no usage/price), trace token/cost totals recomputed from spans, error rows (+ fingerprint grouping with numbers normalised) written and `error_count` set. Trace duration is stored as the SDK measured it.
+- Tests: 40 API tests (`test_ingest.py`: contract, idempotency, ordering, cost/usage, errors, ~20 validation cases, hostile input, limits, auth/revocation, project scoping) and an end-to-end test running the **real SDK over HTTP against a real uvicorn process and PostgreSQL** (`test_sdk_end_to_end.py`). Mutation spot-checks (parent-trace guard, pricing call, placeholder upsert) make tests fail as expected.
+- **Results:** backend **147 passed**; SDK 218 passed (unchanged); `ruff`, `mypy app`, `alembic check` clean.
+- Not done / limits: no rate limiting (Phase 10); evaluation enqueue (Phase 7) is not wired; request-level retries rely on idempotency; very large batches are processed in one transaction; an `agentwatch` SDK install is not required by the backend (the e2e test imports it from `../sdk`).
+
 ## Phase 4 — Token usage, latency and cost (completed 2026-12-07)
 
 ### SDK (`sdk/agentwatch/usage.py`, `trace.py`)
@@ -125,19 +135,23 @@ contract**; it has not been tested against the real backend.
 - Backend: **106 passed** (real PostgreSQL); `ruff`, `mypy app` clean; `alembic check` reports no drift. New tests cover cost arithmetic and rounding, pricing API/versioning/resolution/isolation, span costing (unknown stays NULL), recalculation idempotency, metrics with hand-computed expected numbers, window validation, auth/isolation, DB constraints, and the CLI.
 
 ### Notes / limitations
-- There is no ingest endpoint yet, so nothing calls `price_span` automatically. **Phase 2 must call `price_span` for each LLM span and `recompute_trace_totals` per trace** (and store the new wire fields). Until then metrics tests seed rows directly (test data only).
+- Ingestion (Phase 2) now calls `price_span` / `recompute_trace_totals`. Metrics tests still seed rows directly (test data only).
 - Gemini/OpenAI only; other providers need an extractor. Prices must be entered/reviewed by the operator.
 
-### Phase 4 verification pass (2026-12-07)
-Audited against the spec; extraction, latency, pricing and missing-usage handling confirmed complete. Two gaps fixed:
-1. **Partial cost totals could be mistaken for full cost.** `GET …/metrics/slowest` now returns `llm_spans`, `llm_spans_without_usage`, `llm_spans_without_price` and `cost_complete` per trace.
-2. **Anthropic-shaped responses were auto-labelled `openai`** (same field names as the OpenAI Responses API). Auto-detect now returns "unavailable" for them; an explicit `provider=` is unchanged. Only OpenAI and Gemini are supported.
+### Phase 4 verification pass (2026-12-07, after Phase 2)
+Audited against the original spec. Confirmed complete: OpenAI and Gemini extraction (24 unit tests incl. missing/malformed/partial usage, streaming chunks, thinking and cached tokens); `perf_counter` latency with trace duration measured, not summed (parallel-span, fake-clock and clock-jump tests); input/output cost per model and provider with the pricing id/version stored per span; estimated vs provider-reported cost kept apart; missing usage → NULL + `no_usage`, missing price → NULL + `no_pricing`; metrics APIs (tokens, cost, cost by model/agent, average/percentile latency, slowest executions).
 
-Results: backend 108 tests and SDK 219 tests pass; ruff, mypy and `alembic check` clean.
+Gaps found and fixed:
+1. **Partial cost totals could be mistaken for full cost.** A trace total ignores unpriced/no-usage spans (correctly NULL, not 0) but nothing said so. `GET …/metrics/slowest` now returns `llm_spans`, `llm_spans_without_usage`, `llm_spans_without_price` and `cost_complete` per trace.
+2. **Anthropic-shaped responses were auto-labelled `openai`** (same `input_tokens`/`output_tokens` names as the OpenAI Responses API). Auto-detect now returns "unavailable" for shapes with Anthropic markers (`stop_reason`, `cache_*_input_tokens`, …); an explicit `provider=` is unchanged. Only OpenAI and Gemini are supported.
+3. **Gemini `models/…` names split one model into two groups and missed its price.** Ingestion now strips the `models/` prefix (Phase 2 behaviour otherwise unchanged).
+4. The end-to-end test now also covers a Gemini response (output = candidates + thoughts, cached/reasoning kept, unpriced model → NULL cost).
+
+Results: backend **150 passed**, SDK **219 passed**; ruff, mypy and `alembic check` clean. All Phase 2 ingestion tests still pass. Known limitation (unchanged): per-model cost rows group by the model string as sent (case-sensitive).
 
 ## Next up
 
-**Phase 2 — Telemetry ingestion API.** It must implement `docs/SDK_WIRE_FORMAT.md` so the finished SDK can be tested against the real backend. Waiting for instruction to begin.
+**Phase 5 — Query APIs** (trace list/detail with span tree, filters, error log). Waiting for instruction to begin.
 
 ## Open decisions
 

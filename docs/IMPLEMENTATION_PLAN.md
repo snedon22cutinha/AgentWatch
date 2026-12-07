@@ -26,7 +26,9 @@ Acceptance
 
 ---
 
-## Phase 2 — Data model & ingestion API
+## Phase 2 — Data model & ingestion API  ✅
+
+> As built: tables came from Phase 1; this phase added `POST /api/v1/ingest/batch` (see `docs/SDK_WIRE_FORMAT.md`, "Backend implementation notes"). Rate limiting is deferred to Phase 10.
 
 **Goal:** telemetry can be sent to the backend and is persisted correctly.
 

@@ -1,8 +1,9 @@
 # SDK → backend wire format (v1)
 
-This is the contract between the `agentwatch` SDK (implemented, Phase 3) and the ingestion
-endpoint (to be implemented in Phase 2). The SDK's tests run against a fake server that follows
-this document; the backend must accept exactly this.
+This is the contract between the `agentwatch` SDK (Phase 3) and the ingestion
+endpoint (`backend/app/api/v1/routes/ingest.py`, Phase 2). The SDK's unit tests run against a fake
+server that follows this document; `backend/tests/integration/test_sdk_end_to_end.py` runs the real SDK
+against the real backend.
 
 ## Request
 
@@ -79,3 +80,19 @@ spans. Either array may be empty.
   - Prefer `202` with per-item rejection counts for individually invalid items rather than rejecting a whole batch with `422`, so one bad span cannot discard its neighbours.
 - Reject payloads over a sane size limit (suggest 5 MB) with `413`.
 - Treat all string fields as untrusted input.
+
+## Backend implementation notes (Phase 2)
+
+- Response: `202 {"accepted_traces", "accepted_spans", "rejected_count", "rejected": [{"type", "index", "reason"}]}`
+  (`rejected` lists at most 100 items; the count is exact). Invalid items are rejected individually.
+- Limits: body ≤ 5 MiB and ≤ 1000 items per batch → `413`; malformed JSON / non-object body / non-array `traces`/`spans` → `400`.
+  Bad, missing or revoked key → `401` (identical responses).
+- Ids: 1–64 chars of `[A-Za-z0-9_\-.:]`. Timestamps must carry a timezone. `ended_at >= started_at`.
+- Text: NUL characters stripped; `input`/`output` > 50 000 chars are truncated and flagged with
+  `attributes.input_truncated` / `output_truncated`; `attributes` / `usage_*` objects > 64 KiB are rejected.
+- A span whose trace has not arrived creates a placeholder trace (`status=running`, `duration_ms=NULL`),
+  filled in when the trace arrives. A trace arriving later never overwrites usage/cost of its spans.
+- `parent_span_id` links are resolved only within the same trace.
+- Trace `agent_name` maps to the project's agent of that name (created on first use, name truncated to 120).
+- LLM spans are priced at ingest (`services.cost.price_span`); trace token/cost totals are recomputed from
+  spans; `error_count` counts the trace's stored error records. Trace duration is stored as sent.

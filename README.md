@@ -81,8 +81,8 @@ with watch.trace("customer-support-agent") as trace:
 
 Works with `async with` too, nests automatically, records exceptions (and re-raises them), and
 never blocks or breaks your app if the backend is down. See [sdk/README.md](sdk/README.md) and the
-runnable [example](sdk/examples/customer_support_agent.py). The SDK is implemented; the backend
-endpoint it sends to ([wire format](docs/SDK_WIRE_FORMAT.md)) arrives in Phase 2.
+runnable [example](sdk/examples/customer_support_agent.py). The SDK sends to the backend's
+`POST /api/v1/ingest/batch` ([wire format](docs/SDK_WIRE_FORMAT.md)).
 
 ## Getting started
 
