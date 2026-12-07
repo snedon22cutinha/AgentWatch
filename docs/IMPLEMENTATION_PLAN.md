@@ -107,16 +107,15 @@ All endpoints require a dashboard JWT; data is scoped to projects the caller own
 
 ---
 
-## Phase 6 — Analytics APIs
+## Phase 6 — Analytics APIs  ✅
 
-All values computed with SQL aggregates over stored data; no cached fake numbers.
+All values are SQL aggregates over stored data (no caches, nothing hardcoded); `null` = unknown, never a fabricated 0. All endpoints take `from`/`to` (timezone required, default last 7 days, max 366 days) and are scoped to projects the caller owns (others → 404).
 
-- `GET /api/v1/projects/{id}/analytics/summary?from&to` — trace count, success rate, error count, avg/p50/p95/p99 latency, total tokens, total cost (+ unknown-cost span count), avg quality per dimension.
-- `.../analytics/timeseries?metric=&interval=` — buckets via `date_trunc`; metrics: traces, errors, success_rate, latency_p95, tokens, cost.
-- `.../analytics/breakdown?by=model|span_name|tool|status` — counts, latency, tokens, cost per group.
-- `.../analytics/quality` — average score per dimension over time and per model.
-- Tests seed known spans and assert exact aggregates (including percentiles and empty-range behaviour).
-- Performance: verify with EXPLAIN on a few hundred thousand rows; add indexes or (later) a Celery-maintained hourly rollup table if needed.
+- `GET /projects/{id}/analytics/summary` — trace counts (total/success/error/running) and success rate, span errors, trace latency (avg/p50/p95/p99/max, measured not summed), tokens, estimated and provider-reported cost, `unknown_cost_spans`, and average quality for the four allowed dimensions.
+- `GET …/analytics/timeseries?metric=&interval=` — metrics `traces | errors | success_rate | latency_p95 | tokens | cost`, intervals `hour | day | week` (UTC, ISO weeks); every bucket in the window is returned (counts 0, others null when empty); > 1000 buckets → 400.
+- `GET …/analytics/breakdown?by=model|span_name|tool|status` — count, errors/error rate, latency, tokens, cost (estimated/reported), unpriced and no-usage span counts per group. `tool` covers tool and API spans (call count, latency, failure rate).
+- `GET …/analytics/quality` — average score per dimension overall, over time (only buckets with evaluations) and per model; only completed, scored evaluations count; timed by the evaluated span/trace.
+- Tests seed known rows and assert exact aggregates incl. percentiles, empty windows, gaps, validation, auth/isolation and index use.
 
 ---
 

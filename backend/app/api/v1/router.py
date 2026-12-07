@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1.routes import (
     agents,
+    analytics,
     api_keys,
     auth,
     errors,
@@ -24,3 +25,4 @@ api_router.include_router(metrics.router)
 api_router.include_router(ingest.router)
 api_router.include_router(traces.router)
 api_router.include_router(errors.router)
+api_router.include_router(analytics.router)

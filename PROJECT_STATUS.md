@@ -1,6 +1,6 @@
 # AgentWatch — Project Status
 
-Last updated: 2026-12-07 (Phase 5 query APIs added)
+Last updated: 2026-12-07 (Phase 6 analytics APIs added)
 
 Legend: ✅ done · 🔄 in progress · ⏳ pending
 
@@ -12,8 +12,8 @@ Legend: ✅ done · 🔄 in progress · ⏳ pending
 | 3 | Python SDK core (tracing, context propagation, batching exporter) | ✅ |
 | 4 | Token & cost tracking: provider usage extraction, latency, versioned pricing, cost estimates, metrics APIs | ✅ |
 | 5 | Query APIs (trace list/detail, filters, error log) | ✅ |
-| 6 | Analytics APIs (aggregations over real data) | ⏳ **next** |
-| 7 | Background worker & quality evaluation (4 dimensions) | ⏳ |
+| 6 | Analytics APIs (aggregations over real data) | ✅ |
+| 7 | Background worker & quality evaluation (4 dimensions) | ⏳ **next** |
 | 8 | Frontend foundation (Vite, Tailwind, routing, API client) | ⏳ |
 | 9 | Dashboard pages | ⏳ |
 | 10 | Hardening (rate limiting, retention, refresh tokens, security review) | ⏳ |
@@ -172,9 +172,18 @@ Reads exactly what Phase 2 ingestion stores and what Phase 4 computes (NULL = un
 - `model` filter is an exact match on the stored (prefix-normalised) model name; error groups use limit/offset (group counts are small), lists use cursors.
 - Per-trace span cap of 5000 in the detail view; no full-text search on inputs/outputs.
 
+## Phase 6 — Analytics APIs (completed 2026-12-07)
+
+- `app/services/analytics.py`, `app/schemas/analytics.py`, `routes/analytics.py`; reuses the window/latency helpers from the metrics service. No migration needed (existing `(project_id, started_at)` indexes serve the window scans; a test checks the planner uses them).
+- **Endpoints** (`/projects/{id}/analytics/…`, JWT auth, owner-scoped, `from`/`to` window): `summary`, `timeseries` (metrics traces/errors/success_rate/latency_p95/tokens/cost; hour/day/week UTC buckets, gaps filled: counts 0, others null), `breakdown` (by model / span_name / tool / status with counts, error rate, latency p50/p95/max, tokens, estimated vs reported cost, unpriced/no-usage counts), `quality` (average score per dimension overall, over time and per model).
+- **Honesty rules kept:** unknown stays null (no usage / no price are excluded from totals and counted in `unknown_cost_spans`); success rate ignores unfinished traces; trace latency is the measured duration; quality counts only completed, scored evaluations and always lists exactly the four allowed dimensions (no hallucination/groundedness/faithfulness logic anywhere).
+- **Tests:** 24 in `test_analytics.py` with hand-computed expected values (exact percentiles 480/496, daily/hourly/weekly buckets, per-model and per-tool breakdowns, quality with failed/pending evaluations ignored, empty windows, validation, auth and cross-user isolation, agreement with `/metrics/summary`).
+- **Results:** backend **280 passed**, SDK **219 passed**; `ruff`, `mypy app` (56 files), SDK ruff and `alembic check` clean.
+- **Limits:** the time-series `cost` value is a float (USD), exact sums are in `summary`; quality rows come from the `evaluations` table, which stays empty until Phase 7 produces data; no result caching or rollup tables (add if p95 queries get slow on large projects).
+
 ## Next up
 
-**Phase 6 — Analytics APIs** (summary, timeseries, breakdowns, quality). Waiting for instruction to begin.
+**Phase 7 — Background worker & quality evaluation** (Celery, LLM-judge on the four allowed dimensions). Waiting for instruction to begin.
 
 ## Open decisions
 
