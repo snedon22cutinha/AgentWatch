@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 from typing import Literal
 
@@ -94,6 +95,23 @@ class QualityByModel(BaseModel):
     dimension: str
     avg_score: float
     count: int
+
+
+class LowScore(BaseModel):
+    """One completed evaluation at or below the requested score."""
+
+    evaluation_id: uuid.UUID
+    trace_id: uuid.UUID | None
+    trace_name: str | None
+    span_id: uuid.UUID | None  # null = trace-level evaluation
+    span_name: str | None
+    provider: str | None
+    model: str | None
+    dimension: str
+    score: float
+    rationale: str | None
+    evaluator_version: str
+    occurred_at: datetime  # start of the judged span (or trace)
 
 
 class QualityResponse(BaseModel):

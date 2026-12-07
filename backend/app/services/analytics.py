@@ -27,6 +27,7 @@ from app.schemas.analytics import (
     BreakdownRow,
     DimensionScore,
     Interval,
+    LowScore,
     Metric,
     QualityByModel,
     QualityPoint,
@@ -35,6 +36,7 @@ from app.schemas.analytics import (
     TimeSeries,
     TraceCounts,
 )
+from app.schemas.common import Page
 from app.schemas.metrics import CostTotals, TokenTotals, Window
 from app.services.metrics import (
     _count_where,
@@ -176,6 +178,60 @@ async def quality(
     )
 
 
+async def low_scores(
+    session: AsyncSession,
+    owner_id: uuid.UUID,
+    project_id: uuid.UUID,
+    w: Window,
+    *,
+    max_score: float,
+    dimension: EvaluationDimension | None,
+    limit: int,
+    offset: int,
+) -> Page[LowScore]:
+    """Evaluations scoring at or below ``max_score``, worst first."""
+    await get_owned_project(session, owner_id, project_id)
+    when, conds = _eval_base(project_id, w)
+    conds.append(Evaluation.score <= max_score)
+    if dimension is not None:
+        conds.append(Evaluation.dimension == dimension)
+    total = await session.scalar(_joined(select(func.count())).where(*conds))
+    rows = await session.execute(
+        _joined(
+            select(
+                Evaluation,
+                Trace.name.label("trace_name"),
+                Span.name.label("span_name"),
+                Span.provider,
+                Span.model,
+                when.label("occurred_at"),
+            )
+        )
+        .where(*conds)
+        .order_by(Evaluation.score, when.desc(), Evaluation.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    items = [
+        LowScore(
+            evaluation_id=r.Evaluation.id,
+            trace_id=r.Evaluation.trace_id,
+            trace_name=r.trace_name,
+            span_id=r.Evaluation.span_id,
+            span_name=r.span_name,
+            provider=r.provider,
+            model=r.model,
+            dimension=r.Evaluation.dimension.value,
+            score=r.Evaluation.score,
+            rationale=r.Evaluation.rationale,
+            evaluator_version=r.Evaluation.evaluator_version,
+            occurred_at=r.occurred_at,
+        )
+        for r in rows
+    ]
+    return Page(items=items, total=total or 0, limit=limit, offset=offset)
+
+
 # -- summary ------------------------------------------------------------------------------------
 
 
@@ -270,8 +326,13 @@ async def timeseries(
     w: Window,
     metric: Metric,
     interval: Interval,
+    *,
+    model: str | None = None,
+    provider: str | None = None,
 ) -> TimeSeries:
     await get_owned_project(session, owner_id, project_id)
+    if (model is not None or provider is not None) and metric not in ("tokens", "cost"):
+        raise BadRequestError("`model` and `provider` only apply to the tokens and cost metrics")
     starts = buckets(w, interval)
     values: dict[datetime, float | None] = {}
 
@@ -302,11 +363,12 @@ async def timeseries(
     else:
         b = _bucket(Span.started_at, interval)
         column = func.sum(_span_total) if metric == "tokens" else func.sum(Span.estimated_cost_usd)
-        query = (
-            select(b.label("b"), column.label("v"))
-            .where(*_span_filter(project_id, w), _is_llm)
-            .group_by(b)
-        )
+        conds = [*_span_filter(project_id, w), _is_llm]
+        if model is not None:
+            conds.append(Span.model == model)  # exact stored name, as listed by /breakdown
+        if provider is not None:
+            conds.append(Span.provider == provider)
+        query = select(b.label("b"), column.label("v")).where(*conds).group_by(b)
         for r in await session.execute(query):
             values[r.b] = _f(r.v)
 

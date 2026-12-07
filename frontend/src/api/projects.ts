@@ -15,4 +15,13 @@ export const projectsApi = {
 
   get: (id: string, signal?: AbortSignal) =>
     apiRequest<Project>(`/projects/${encodeURIComponent(id)}`, { signal }),
+
+  create: (body: { name: string; description: string | null }) =>
+    apiRequest<Project>("/projects", { method: "POST", body }),
+
+  update: (id: string, body: { name: string; description: string | null }) =>
+    apiRequest<Project>(`/projects/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+
+  remove: (id: string) =>
+    apiRequest<undefined>(`/projects/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };

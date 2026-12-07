@@ -1,7 +1,4 @@
-/**
- * Sidebar sections. Pages are built in Phase 9; until then each route renders a placeholder
- * that shows no metrics.
- */
+/** Sidebar sections. */
 export const NAV_ITEMS = [
   { to: "/", label: "Overview", end: true },
   { to: "/traces", label: "Traces" },

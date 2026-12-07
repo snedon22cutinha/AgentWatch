@@ -419,3 +419,49 @@ async def test_planner_uses_indexes_for_window_scans(db, client, seeded):
     ):
         plan = "\n".join(r[0] for r in await db.execute(text("EXPLAIN " + sql)))
         assert "Index" in plan and "Seq Scan" not in plan, plan
+
+
+# -- per-model time series and low scores (used by the dashboard) -----------------------------
+
+
+async def test_timeseries_filtered_by_model(client, seeded):
+    m1, _ = await series(client, seeded, "tokens", model="m1", provider="openai")
+    assert m1 == [None, 3600, None, None]
+    m2, _ = await series(client, seeded, "tokens", model="m2")
+    assert m2 == [None, None, 1200, 150]
+    unpriced, _ = await series(client, seeded, "cost", model="m2", provider="gemini")
+    assert unpriced == [None, None, None, None]  # unknown, never 0
+    wrong_provider, _ = await series(client, seeded, "tokens", model="m1", provider="gemini")
+    assert wrong_provider == [None, None, None, None]
+
+
+async def test_timeseries_model_filter_rejected_for_trace_metrics(client, seeded):
+    await get(client, seeded, "timeseries", 400, metric="traces", model="m1")
+
+
+async def test_low_scores_worst_first_and_only_completed(client, seeded):
+    j = await get(client, seeded, "quality/low-scores", max_score=0.7)
+    assert j["total"] == 2  # the pending 0.1 and the failed row are not scores
+    assert [(r["dimension"], r["score"], r["model"]) for r in j["items"]] == [
+        ("relevance", 0.5, "m2"),
+        ("relevance", 0.7, "m1"),
+    ]
+    first = j["items"][0]
+    assert first["trace_name"] == "c" and first["span_name"] == "chat" and first["trace_id"]
+
+
+async def test_low_scores_filters_paging_and_trace_level(client, seeded):
+    every = await get(client, seeded, "quality/low-scores", max_score=1, limit=2, offset=4)
+    assert every["total"] == 5 and len(every["items"]) == 1
+    assert every["items"][0]["span_id"] is None and every["items"][0]["trace_name"] == "e"
+    clarity = await get(client, seeded, "quality/low-scores", max_score=1, dimension="clarity")
+    assert [r["score"] for r in clarity["items"]] == [0.8]
+    await get(client, seeded, "quality/low-scores", 422, max_score=2)
+    await get(client, seeded, "quality/low-scores", 422, dimension="hallucination")
+
+
+async def test_low_scores_hidden_from_other_users(client, seeded, bob):
+    _, pid = seeded
+    url = f"{P}/{pid}/analytics/quality/low-scores"
+    assert (await client.get(url, headers=bob[0])).status_code == 404
+    assert (await client.get(url)).status_code == 401

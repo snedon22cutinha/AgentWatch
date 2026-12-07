@@ -5,16 +5,19 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import CurrentUser, DbSession, Pagination
 from app.api.v1.routes.metrics import TimeWindow
+from app.models import EvaluationDimension
 from app.schemas.analytics import (
     AnalyticsSummary,
     Breakdown,
     Interval,
+    LowScore,
     Metric,
     QualityResponse,
     TimeSeries,
 )
+from app.schemas.common import Page
 from app.services import analytics as svc
 
 router = APIRouter(prefix="/projects/{project_id}/analytics", tags=["analytics"])
@@ -35,8 +38,19 @@ async def timeseries(
     window: TimeWindow,
     metric: Metric,
     interval: Annotated[Interval, Query()] = "day",
+    model: Annotated[str | None, Query(max_length=160, description="tokens/cost only")] = None,
+    provider: Annotated[str | None, Query(max_length=80, description="tokens/cost only")] = None,
 ) -> TimeSeries:
-    return await svc.timeseries(session, user.id, project_id, window, metric, interval)
+    return await svc.timeseries(
+        session,
+        user.id,
+        project_id,
+        window,
+        metric,
+        interval,
+        model=model,
+        provider=provider,
+    )
 
 
 @router.get(
@@ -66,3 +80,29 @@ async def quality(
     interval: Annotated[Interval, Query()] = "day",
 ) -> QualityResponse:
     return await svc.quality(session, user.id, project_id, window, interval)
+
+
+@router.get(
+    "/quality/low-scores",
+    response_model=Page[LowScore],
+    summary="Lowest-scoring completed evaluations, worst first",
+)
+async def low_scores(
+    project_id: uuid.UUID,
+    user: CurrentUser,
+    session: DbSession,
+    window: TimeWindow,
+    page: Pagination,
+    max_score: Annotated[float, Query(ge=0, le=1)] = 0.5,
+    dimension: EvaluationDimension | None = None,
+) -> Page[LowScore]:
+    return await svc.low_scores(
+        session,
+        user.id,
+        project_id,
+        window,
+        max_score=max_score,
+        dimension=dimension,
+        limit=page.limit,
+        offset=page.offset,
+    )

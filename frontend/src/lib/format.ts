@@ -65,3 +65,15 @@ export function formatDateTime(iso: Maybe<string>): string {
     minute: "2-digit",
   });
 }
+
+/** Quality scores are normalised to 0..1. */
+export function formatScore(score: Maybe<number>): string {
+  if (score === null || score === undefined || !Number.isFinite(score)) return UNKNOWN;
+  return score.toFixed(2);
+}
+
+/** Price per 1M tokens: a decimal string, shown without padding zeros or rounding. */
+export function formatPrice(value: Maybe<string>): string {
+  if (value === null || value === undefined || value === "") return UNKNOWN;
+  return `$${value.includes(".") ? value.replace(/\.?0+$/, "") : value}`;
+}

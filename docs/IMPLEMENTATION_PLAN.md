@@ -146,7 +146,7 @@ No hallucination/groundedness/faithfulness/factual-verification/unsupported-clai
 
 ---
 
-## Phase 9 — Dashboard pages
+## Phase 9 — Dashboard pages  ✅ (needed two additive analytics APIs; see PROJECT_STATUS.md)
 
 - **Overview:** KPIs (traces, success rate, p95 latency, tokens, cost, avg quality) + time-series charts.
 - **Traces:** filterable list; **Trace detail:** span tree / waterfall timeline, per-span inputs/outputs, tokens, cost, errors, quality scores.

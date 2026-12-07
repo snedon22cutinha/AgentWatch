@@ -1,6 +1,6 @@
 # AgentWatch — Project Status
 
-Last updated: 2026-12-07 (Phase 8 frontend foundation added)
+Last updated: 2026-12-07 (Phase 9 dashboard pages added)
 
 Legend: ✅ done · 🔄 in progress · ⏳ pending
 
@@ -15,8 +15,8 @@ Legend: ✅ done · 🔄 in progress · ⏳ pending
 | 6 | Analytics APIs (aggregations over real data) | ✅ |
 | 7 | Background worker & quality evaluation (4 dimensions) | ✅ |
 | 8 | Frontend foundation (Vite, Tailwind, routing, API client, auth) | ✅ |
-| 9 | Dashboard pages | ⏳ **next** |
-| 10 | Hardening (rate limiting, retention, refresh tokens, security review) | ⏳ |
+| 9 | Dashboard pages | ✅ |
+| 10 | Hardening (rate limiting, retention, refresh tokens, security review) | ⏳ **next** |
 | 11 | Full Docker Compose (worker, frontend), CI, end-to-end test, final docs | ⏳ |
 
 ## Phase 1 — completed (2026-12-07)
@@ -263,9 +263,36 @@ React 18.3, TypeScript 5.7 (strict, `noUncheckedIndexedAccess`), Vite 6, Tailwin
 - The project switcher loads the first 100 projects (backend max page size).
 - The frontend is not yet in `docker-compose.yml` (Phase 11). `VITE_API_BASE_URL` is a build-time value.
 
+## Phase 9 — Dashboard pages (completed 2026-12-07)
+
+### What was built
+- **Pages:** Overview, Traces, Trace detail, Tools & APIs, Models & Cost, Errors (groups and occurrences), Quality, Settings. The placeholder page is gone. Routes and endpoints are listed in `frontend/README.md`.
+- **Honest numbers:** every value comes from an API response. Unknown renders as "—"/"unknown", partial cost totals are marked, unpriced models are flagged, unevaluated time buckets are gaps, and Quality shows an empty state when nothing was scored.
+- **Charts:** point markers so a lone value stays visible; day and week buckets labelled in UTC; multi-series charts use a colour-blind-checked palette, a legend and a table view.
+- **Settings:** create, rename and delete projects (delete needs the name typed); create and revoke API keys (revoke is confirmed; the raw key is shown once and not kept after dismissal); add and retire prices, and estimate missing costs.
+
+### Backend additions (needed by the Phase 9 scope, additive, no migration)
+- `GET …/analytics/timeseries` accepts `model` and `provider` for the `tokens` and `cost` metrics (400 otherwise), for "cost and tokens by model over time".
+- `GET …/analytics/quality/low-scores` (`max_score`, `dimension`, `limit`/`offset`), for the low-score list.
+
+### Foundation changes
+- `useTimeRange` now fixes the window when a page opens (or the range changes), so query keys and pagination stay stable, and rounds the end *up* to the minute so just-ingested data is included. Reload to move the window forward.
+
+### Test results
+- Frontend: **107 passed** (28 new: span tree and waterfall, trace filters, bucketing and quality shaping, formatters, and page flows through the real route tree). `typecheck`, `lint` (0 warnings), `format:check` and `build` pass; `npm audit` reports 0 vulnerabilities.
+- Backend: **367 passed** (5 new); `ruff check`, `ruff format --check` and `mypy app` clean.
+- Manual smoke: real backend on a throwaway database (since dropped), traces sent through the SDK into a `[DEMO]` project. All pages rendered; key creation and revocation worked; no console errors. Quality rows were inserted directly with SQL (labelled `[DEMO]`), as no judge was called.
+
+### Not done / limits
+- The production build warns that the JS bundle is over 500 kB (about 224 kB gzip, mostly Recharts); pages are not code-split yet.
+- Models & Cost charts the four most-called models; the table lists up to 100.
+- No agent filter, tag filter or manual "evaluate span" button in the UI (the APIs exist; none is in the Phase 9 scope).
+- The error occurrences view covers all time, because that endpoint takes no time window.
+- The pages were checked at desktop width only. `docker build frontend` was not re-run.
+
 ## Next up
 
-**Phase 9 — Dashboard pages.** Waiting for instruction to begin.
+**Phase 10 — Auth & hardening.** Waiting for instruction to begin.
 
 ## Open decisions
 

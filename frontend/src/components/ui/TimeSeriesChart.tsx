@@ -8,15 +8,16 @@ import {
   YAxis,
 } from "recharts";
 
+import type { Interval } from "@/types/analytics";
+
+import { formatBucket } from "./chartTime";
+
 export interface TimeSeriesPoint {
   /** ISO bucket start. */
   t: string;
   /** null = no data in this bucket (drawn as a gap, not as 0). */
   value: number | null;
 }
-
-const axisDate = (iso: string) =>
-  new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit" });
 
 /** Thin Recharts wrapper used inside ChartCard. Data must come from an API response. */
 export function TimeSeriesChart({
@@ -25,13 +26,16 @@ export function TimeSeriesChart({
   formatValue = (v: number) => String(v),
   color = "#4f46e5",
   name = "Value",
+  interval,
 }: {
   data: TimeSeriesPoint[];
   height?: number;
   formatValue?: (value: number) => string;
   color?: string;
   name?: string;
+  interval?: Interval;
 }) {
+  const axisDate = (iso: string) => formatBucket(iso, interval);
   return (
     <ResponsiveContainer width="100%" height={height}>
       <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
@@ -54,7 +58,7 @@ export function TimeSeriesChart({
           name={name}
           stroke={color}
           strokeWidth={2}
-          dot={false}
+          dot={{ r: 2 }}
           connectNulls={false}
           isAnimationActive={false}
         />

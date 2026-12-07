@@ -13,9 +13,9 @@ import {
 export function useTimeRange(): ResolvedTimeRange & { setPreset: (p: TimeRangePreset) => void } {
   const [params, setParams] = useSearchParams();
   const preset = parseTimeRange(params.get(TIME_RANGE_PARAM));
-  // Re-resolved once per minute at most (resolveTimeRange rounds `now`).
-  const minute = Math.floor(Date.now() / 60_000);
-  const resolved = useMemo(() => resolveTimeRange(preset, minute * 60_000), [preset, minute]);
+  // Resolved when a page mounts or the preset changes, so query keys (and pagination) stay put
+  // while the page is open. `now` is rounded *up* to the minute so just-ingested data is included.
+  const resolved = useMemo(() => resolveTimeRange(preset, Date.now() + 59_999), [preset]);
 
   const setPreset = useCallback(
     (next: TimeRangePreset) => {

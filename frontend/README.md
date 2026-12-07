@@ -16,6 +16,19 @@ npm run dev                  # http://localhost:5173
 | `npm run format` / `format:check` | Prettier                                   |
 | `npm run build`                   | Type-check and production build to `dist/` |
 
+## Pages
+
+| Route                             | Shows                                                  | Backend                                                       |
+| --------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------- |
+| `/`                               | KPIs and time series                                   | `analytics/summary`, `analytics/timeseries`                   |
+| `/traces`                         | Filterable, cursor-paginated list                      | `projects/{id}/traces`                                        |
+| `/traces/:traceId`                | Span tree and waterfall, span detail (`?span=`)        | `traces/{id}`                                                 |
+| `/tools`                          | Tool and API calls, latency, failure rate              | `analytics/breakdown?by=tool`                                 |
+| `/models`                         | Tokens and cost by model, unknown prices flagged       | `analytics/breakdown?by=model`, `analytics/timeseries?model=` |
+| `/errors`, `/errors/:fingerprint` | Grouped errors, occurrences, link to the failing span  | `projects/{id}/errors`                                        |
+| `/quality`                        | The four dimensions over time and by model, low scores | `analytics/quality`, `analytics/quality/low-scores`           |
+| `/settings`                       | Projects, API keys (shown once), model pricing         | `projects`, `api-keys`, `pricing`                             |
+
 ## Layout
 
 - `src/api/`: the only place that talks to the backend. `client.ts` (`apiRequest`, `ApiError`), one module per resource, `queryKeys.ts`, `queryClient.ts`.
@@ -23,7 +36,8 @@ npm run dev                  # http://localhost:5173
 - `src/components/ui/`: reusable building blocks, each with loading, empty and error states.
 - `src/components/layout/`: app shell (sidebar, project switcher, time range, user menu).
 - `src/hooks/`: `useCurrentProject` (`?project=`), `useTimeRange` (`?range=`), `useProjects`.
-- `src/lib/`: env, token storage, formatters, time ranges, safe redirects.
+- `src/lib/`: env, token storage, formatters, time ranges, safe redirects, span tree, trace filters, chart series.
+- `src/pages/`, `src/components/{traces,settings}/`: the dashboard pages and their parts.
 - `src/types/`: mirrors backend response schemas.
 
 Rules (see the root `CLAUDE.md`): no hardcoded metrics; unknown values render as "—"/"unknown", never 0; every view handles loading, empty ("No data yet") and error states.
