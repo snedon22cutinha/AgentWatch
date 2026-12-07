@@ -1,6 +1,6 @@
 # AgentWatch — Project Status
 
-Last updated: 2026-12-07
+Last updated: 2026-12-07 (Phase 3 SDK added)
 
 Legend: ✅ done · 🔄 in progress · ⏳ pending
 
@@ -8,8 +8,8 @@ Legend: ✅ done · 🔄 in progress · ⏳ pending
 |---|-------|--------|
 | 0 | Project setup: docs, folder structure, plan | ✅ |
 | 1 | Backend foundation: FastAPI app, config, DB, Alembic, all models, auth (register/login/JWT), projects, agents, API keys, health, Docker | ✅ |
-| 2 | Telemetry ingestion API (`/ingest/batch`, trace/span upsert, API-key auth on ingest) | ⏳ **next** |
-| 3 | Python SDK core (tracing, context propagation, batching exporter) | ⏳ |
+| 2 | Telemetry ingestion API (`/ingest/batch` per `docs/SDK_WIRE_FORMAT.md`, trace/span upsert, API-key auth on ingest) | ⏳ **next** |
+| 3 | Python SDK core (tracing, context propagation, batching exporter) | ✅ |
 | 4 | Token & cost tracking (pricing seed data, cost calculation) | ⏳ |
 | 5 | Query APIs (trace list/detail, filters, error log) | ⏳ |
 | 6 | Analytics APIs (aggregations over real data) | ⏳ |
@@ -72,9 +72,41 @@ Tests use `TEST_DATABASE_URL` / `TEST_REDIS_URL` (defaults match the containers 
 - The dashboard has no data source yet, and no analytics or demo data exist anywhere.
 - Python 3.12 is used (the system default `python3` here is 3.15, which the dependencies don't target).
 
+## Phase 3 — Python SDK (completed 2026-12-07)
+
+Built out of order (before Phase 2) at the user's request. Because the backend has no ingestion
+endpoint yet, the SDK was verified against a real local HTTP server that follows the wire
+contract in [docs/SDK_WIRE_FORMAT.md](docs/SDK_WIRE_FORMAT.md). **Phase 2 must implement that
+contract**; it has not been tested against the real backend.
+
+### What was built (`sdk/`, package `agentwatch`)
+- **Client:** `AgentWatch(api_key, endpoint, project=, environment=, metadata=, ...)`; settings also from `AGENTWATCH_*` env vars. Invalid config raises `AgentWatchConfigError` at construction listing every problem (the only exception the SDK ever raises).
+- **Traces and spans:** `watch.trace(name)` / `trace.span(name, kind=)` as `with` **and** `async with`; manual `start()`/`end()`; `watch.span()` helper and `@watch.traced` / `@watch.spanned` decorators (sync + async). Spans nest automatically via `contextvars` (works across `await`, `gather`, `to_thread`; plain threads need `copy_context()`).
+- **Captured:** trace ID, span ID, parent span ID, agent name, start/end timestamps (UTC), duration (monotonic clock), input, output, status, error details (type/message/stack trace), custom metadata, user/session IDs, and for LLM spans model/provider/token counts. Inputs/outputs are truncated (default 10 000 chars) and flagged; `capture_io=False` disables recording them.
+- **Errors:** exceptions inside a trace/span are recorded and **re-raised unchanged**; a handled span error doesn't fail the trace; `record_exception()` for soft failures; open spans are auto-closed (flagged) when their trace ends.
+- **Delivery:** bounded in-memory queue (O(1) `submit`, never blocks), one daemon worker thread, batching (size and interval), `httpx` transport with timeouts, retries with exponential backoff + jitter on network errors/408/429/5xx (`Retry-After` honoured), no retry on 401/403/other 4xx, drop-and-count when the queue is full, `flush()`/`aflush()`/`shutdown()`, `atexit` flush, `stats()` counters, optional `on_error` callback. Also sampling, an `enabled` kill switch and a `console` debug exporter.
+- **Example:** `sdk/examples/customer_support_agent.py` (customer-support agent with stubbed search/LLM, clearly labelled; sync and async; `--console` mode).
+- **Docs:** `sdk/README.md`, `docs/SDK_WIRE_FORMAT.md`; CLAUDE.md, README.md and the plan updated to the class-based API.
+
+### Test results
+- `pytest` (in `sdk/`): **148 passed** (~13 s), stable over repeated runs: 129 unit tests (config, utilities, traces/spans, async, exporter batching/retry/backoff/Retry-After/queue-full/shutdown/fork reset, proxy/CA resolution) + 19 integration tests over real HTTP.
+- Integration tests cover: full agent scenario with headers/payload/parent links/error spans; 500/503 retried with identical batch; 429 Retry-After; 401/403 not retried and API key never logged; 422 dropped; backend down, slow backend (timeout) and recovery after an outage — all without blocking or breaking the app; 250-trace batching with no loss/duplication; flush on context-manager exit and at interpreter exit (subprocess); exit not delayed by a dead backend; the example script run end-to-end against the server; a real `os.fork`.
+- `ruff` clean, `mypy --strict` clean (13 source files).
+- Mutation spot-check: deliberately breaking six behaviours (retries, exception swallowing, context restore, 401 handling, parent links, queue bound) made the suite fail each time; sources restored afterwards.
+
+### Bugs found and fixed while testing
+- Context leak: ending spans out of order left an already-ended span as "current" (now the nearest still-open ancestor is restored).
+- **macOS fork crash:** httpx's proxy lookup (`urllib.request.getproxies()`) segfaults in a forked child on macOS, which would have killed gunicorn/multiprocessing workers on first telemetry send. `HttpTransport` now resolves proxy and `SSL_CERT_FILE`/`SSL_CERT_DIR` once in the parent and never does env lookups afterwards (`HTTPS_PROXY`/`NO_PROXY` still honoured).
+
+### Limitations / notes
+- Telemetry is in-memory and best-effort: a crash or a long outage loses data (documented in `sdk/README.md`).
+- A trace appears in the backend only once it finishes (its spans arrive as they finish).
+- No LLM-client integrations (Anthropic/OpenAI wrappers) yet; the `sdk/agentwatch/integrations/` folder is empty. Cost is estimated server-side (Phase 4), not by the SDK.
+- Only tested on Python 3.12 / macOS. `requires-python >= 3.11`.
+
 ## Next up
 
-**Phase 2 — Telemetry ingestion API.** Waiting for instruction to begin.
+**Phase 2 — Telemetry ingestion API.** It must implement `docs/SDK_WIRE_FORMAT.md` so the finished SDK can be tested against the real backend. Waiting for instruction to begin.
 
 ## Open decisions
 

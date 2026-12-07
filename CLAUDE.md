@@ -96,8 +96,10 @@ rates and response-quality scores computed from **real, persisted data**.
 
 ### SDK specifics
 - Zero required heavy dependencies (only `httpx` or stdlib). LLM-client integrations are optional extras.
-- Public API is small and stable: `agentwatch.init()`, `@agentwatch.trace`, `@agentwatch.span`, `agentwatch.start_span()` context manager, `agentwatch.flush()`, `agentwatch.shutdown()`.
-- Context propagation via `contextvars` (works with threads and asyncio).
+- Public API is small and stable: `AgentWatch(api_key, endpoint, ...)` client with `watch.trace(name)` / `trace.span(name, kind=...)` (usable with `with` and `async with`), `watch.span(name)`, decorators `@watch.traced` / `@watch.spanned`, `watch.flush()`, `watch.shutdown()`, `watch.stats()`. Full reference: `sdk/README.md`.
+- Context propagation via `contextvars` (works across `await`/asyncio tasks; plain threads need `copy_context()`).
+- Wire format with the backend: `docs/SDK_WIRE_FORMAT.md`. Change it in both places at once and bump the SDK/backend together.
+- Never call `urllib.request.getproxies()`/create an `httpx.Client` with `trust_env=True` after a possible fork: on macOS it segfaults the child. `HttpTransport` resolves proxy/CA settings once in the constructor; keep it that way.
 
 ### TypeScript (frontend)
 - Strict TypeScript, no `any` without justification. Functional components + hooks.

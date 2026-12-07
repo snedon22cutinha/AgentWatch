@@ -63,29 +63,26 @@ analytics, and an optional background evaluator scores LLM responses for quality
 └── PROJECT_STATUS.md  Phase tracker
 ```
 
-## SDK usage (target API — not implemented yet)
+## SDK usage
 
 ```python
-import agentwatch
+from agentwatch import AgentWatch
 
-agentwatch.init(api_key="aw_...", endpoint="http://localhost:8000", project="support-bot")
+watch = AgentWatch(api_key="aw_...", endpoint="http://localhost:8000")
 
-@agentwatch.trace(name="answer_question")
-def answer(question: str) -> str:
-    docs = search_docs(question)          # tool span
-    return call_llm(question, docs)       # llm span
-
-@agentwatch.span(kind="tool")
-def search_docs(q: str) -> list[str]: ...
-
-@agentwatch.span(kind="llm")
-def call_llm(q: str, docs: list[str]) -> str:
-    resp = client.messages.create(...)
-    agentwatch.record_usage(model=resp.model,
-                            input_tokens=resp.usage.input_tokens,
-                            output_tokens=resp.usage.output_tokens)
-    return resp.content[0].text
+with watch.trace("customer-support-agent") as trace:
+    trace.set_input("refund policy")
+    with trace.span("knowledge-search", kind="tool") as span:
+        span.set_output(search_documents("refund policy"))
+    with trace.span("llm-response", kind="llm") as span:
+        span.set_llm(model="my-model", input_tokens=120, output_tokens=24)
+    trace.set_output(answer)
 ```
+
+Works with `async with` too, nests automatically, records exceptions (and re-raises them), and
+never blocks or breaks your app if the backend is down. See [sdk/README.md](sdk/README.md) and the
+runnable [example](sdk/examples/customer_support_agent.py). The SDK is implemented; the backend
+endpoint it sends to ([wire format](docs/SDK_WIRE_FORMAT.md)) arrives in Phase 2.
 
 ## Getting started
 

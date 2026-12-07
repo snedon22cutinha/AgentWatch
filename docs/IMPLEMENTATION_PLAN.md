@@ -40,7 +40,7 @@ Tables (Alembic revision)
 Endpoints
 - `POST /api/v1/projects`, `GET /api/v1/projects`, `GET /api/v1/projects/{id}`.
 - `POST /api/v1/projects/{id}/api-keys` (returns the raw key once), `GET` (list, prefix only), `DELETE` (revoke).
-- `POST /api/v1/ingest/batch` — auth via `X-AgentWatch-Key`; body: list of spans (max N per batch, max payload size). Idempotent on `(project_id, external_span_id)`. Trace rows created/updated from their spans; trace aggregates (duration, tokens, status, error_count) recomputed in the same transaction.
+- `POST /api/v1/ingest/batch` — **must implement the contract in `docs/SDK_WIRE_FORMAT.md`** (already implemented by the SDK): auth via `X-AgentWatch-Key`; body: `{sdk, project, environment, traces[], spans[]}`; formerly described as: list of spans (max N per batch, max payload size). Idempotent on `(project_id, external_span_id)`. Trace rows created/updated from their spans; trace aggregates (duration, tokens, status, error_count) recomputed in the same transaction.
 
 Validation & errors
 - Reject end < start, unknown kind/status, oversized fields (truncate large inputs/outputs with a `truncated` flag), batch too large (413), bad key (401), revoked key (401).
@@ -51,7 +51,9 @@ Tests
 
 ---
 
-## Phase 3 — Python SDK core
+## Phase 3 — Python SDK core  ✅ (delivered with a class-based API; see `sdk/README.md`)
+
+> As built: `AgentWatch` client + `watch.trace()` / `trace.span()` context managers and `@watch.traced` / `@watch.spanned` decorators instead of the module-level `init()` API sketched below; tests run against a local fake HTTP server because the ingest endpoint does not exist until Phase 2.
 
 **Goal:** a developer can `pip install -e sdk` and send real traces.
 
